@@ -1,0 +1,12 @@
+{
+  "symbols": [
+    { "id": "gear", "name": "歯車", "image": "symbols/12_symbol_gear.webp", "role": "coin" },
+    { "id": "gun", "name": "蒸気銃", "image": "symbols/13_symbol_steam_gun.webp", "role": "unit", "unit": "infantry" },
+    { "id": "hammer", "name": "ハンマー", "image": "symbols/14_symbol_hammer.webp", "role": "unit", "unit": "heavy_mech" },
+    { "id": "lightning", "name": "稲妻", "image": "symbols/15_symbol_lightning.webp", "role": "unit", "unit": "tesla" },
+    { "id": "propeller", "name": "プロペラ", "image": "symbols/16_symbol_propeller.webp", "role": "unit", "unit": "drone" },
+    { "id": "cannon", "name": "砲台", "image": "symbols/17_symbol_cannon.webp", "role": "unit", "unit": "spider_tank" },
+    { "id": "junk", "name": "ガラクタ", "image": "symbols/18_symbol_junk.webp", "role": "junk" },
+    { "id": "seven", "name": "蒸気の7", "image": "symbols/19_symbol_pipe_7.webp", "role": "bonus" }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "gameWidth": 720,
+  "gameHeight": 1280,
+  "background": "bg/20_bg_industrial_street.webp",
+  "machine": {
+    "image": "base/11_base_steam_slot_machine.webp",
+    "x": 360,
+    "y": 572,
+    "scale": 1.0,
+    "cellsX": [[242, 322], [345, 426], [450, 529]],
+    "cellsY": [[327, 410], [430, 513], [535, 618]],
+    "symbolFill": 0.95
+  },
+  "buttons": {
+    "height": 64,
+    "width": 200,
+    "y": 1240,
+    "autoX": 150,
+    "spinX": 570
+  },
+  "hud": {
+    "coinX": 24,
+    "coinY": 24,
+    "fontSize": 40
+  },
+  "spawnFx": {
+    "startY": 640,
+    "endY": 220,
+    "durationMs": 1400,
+    "unitHeight": 150,
+    "tierScaleStep": 0.25
+  }
+}

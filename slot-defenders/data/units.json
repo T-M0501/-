@@ -1,0 +1,10 @@
+{
+  "units": [
+    { "id": "infantry", "name": "蒸気歩兵", "image": "units/01_ally_steam_infantry.webp" },
+    { "id": "heavy_mech", "name": "重装機兵", "image": "units/02_ally_heavy_mech.webp" },
+    { "id": "tesla", "name": "電撃技師", "image": "units/03_ally_tesla_engineer.webp" },
+    { "id": "drone", "name": "偵察ドローン", "image": "units/04_ally_recon_drone.webp" },
+    { "id": "spider_tank", "name": "多脚戦車", "image": "units/05_ally_spider_tank.webp" }
+  ],
+  "tierNames": ["", "", "強化", "精鋭"]
+}

@@ -1,0 +1,35 @@
+{
+  "reels": [
+    ["gun", "gear", "junk", "propeller", "hammer", "gun", "cannon", "junk", "lightning", "gear", "gun", "propeller", "seven", "junk", "hammer", "gun", "gear", "cannon", "propeller", "lightning"],
+    ["propeller", "gun", "junk", "gear", "lightning", "gun", "hammer", "junk", "cannon", "propeller", "gear", "gun", "junk", "seven", "lightning", "propeller", "gun", "gear", "hammer", "cannon"],
+    ["gear", "junk", "gun", "cannon", "propeller", "lightning", "gun", "junk", "hammer", "gear", "seven", "propeller", "gun", "junk", "cannon", "gear", "lightning", "gun", "propeller", "hammer"]
+  ],
+  "paylines": [
+    [1, 1, 1],
+    [0, 0, 0],
+    [2, 2, 2],
+    [0, 1, 2],
+    [2, 1, 0]
+  ],
+  "deployRow": 1,
+  "lineWinCoins": {
+    "gear": 30,
+    "gun": 5,
+    "hammer": 10,
+    "lightning": 10,
+    "propeller": 5,
+    "cannon": 10,
+    "junk": 0,
+    "seven": 100
+  },
+  "coinPerGearOnDeployRow": 2,
+  "timing": {
+    "autoSpinIntervalMs": 1800,
+    "spinSpeedSymbolsPerSec": 16,
+    "firstAutoStopMs": 900,
+    "autoStopGapMs": 350,
+    "minTravelSymbols": 3,
+    "settleMs": 160
+  },
+  "startCoins": 0
+}
