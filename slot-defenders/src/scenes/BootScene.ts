@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
@@ -20,6 +21,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image('machine', layout.machine.image);
     for (const s of symbolData.symbols) this.load.image(`sym_${s.id}`, s.image);
     for (const u of unitData.units) this.load.image(`unit_${u.id}`, u.image);
+    for (const e of enemyData.enemies) this.load.image(`enemy_${e.id}`, e.image);
   }
 
   create(): void {

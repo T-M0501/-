@@ -1,28 +1,43 @@
 import Phaser from 'phaser';
+import battleData from '../../data/battle.json';
+import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
+import { Battle, type BattleConfig, type BattleEvent, type EnemyDef, type UnitDef } from '../systems/battle/battle';
 import { createRng, type Rng } from '../systems/rng';
 import { evaluate, gridFromStops, randomStops, type SlotConfig, type SpinResult, type SymbolDef } from '../systems/slot/slot';
+import { BattleView } from '../ui/BattleView';
 import { ReelView } from '../ui/ReelView';
 
 const config = slotData as SlotConfig;
 const symbols = symbolData.symbols as SymbolDef[];
-const unitById = new Map(unitData.units.map((u) => [u.id, u]));
+const units = unitData.units as (UnitDef & { displayHeight: number })[];
+const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
+const unitById = new Map(units.map((u) => [u.id, u]));
+const enemyById = new Map(enemies.map((e) => [e.id, e]));
 
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
+const HUD_DEPTH = layout.battleView.depthHud;
 
 export class PlayScene extends Phaser.Scene {
   private rng!: Rng;
   private reels: ReelView[] = [];
+  private battle!: Battle;
+  private battleView!: BattleView;
   private coins = 0;
   private auto = false;
   private spinning = false;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
   private stopTimers: Phaser.Time.TimerEvent[] = [];
   private coinText!: Phaser.GameObjects.Text;
+  private floorText!: Phaser.GameObjects.Text;
+  private unitText!: Phaser.GameObjects.Text;
+  private baseBar!: Phaser.GameObjects.Rectangle;
+  private baseText!: Phaser.GameObjects.Text;
   private resultText!: Phaser.GameObjects.Text;
+  private bannerText!: Phaser.GameObjects.Text;
   private spinLabel!: Phaser.GameObjects.Text;
   private autoLabel!: Phaser.GameObjects.Text;
   private autoBg!: Phaser.GameObjects.Rectangle;
@@ -49,10 +64,27 @@ export class PlayScene extends Phaser.Scene {
     this.createHud();
     this.createButtons();
 
+    this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng);
+    this.battleView = new BattleView(this, {
+      displayHeight: (side, kind) =>
+        (side === 'ally' ? unitById.get(kind)?.displayHeight : enemyById.get(kind)?.displayHeight) ?? 80,
+      tierScaleStep: layout.battleView.tierScaleStep,
+      fontFamily: FONT,
+    });
+
     this.events.on(Phaser.Scenes.Events.UPDATE, (_t: number, dt: number) => {
-      for (const r of this.reels) r.update(dt);
+      // タブの切り替え直後などに、一度に大きく進みすぎないようにする
+      const step = Math.min(dt, 100);
+      for (const r of this.reels) r.update(step);
+      const events = this.battle.step(step);
+      this.handleBattleEvents(events);
+      this.battleView.sync(this.battle.fighters);
+      this.battleView.playEvents(events);
+      this.updateHud();
     });
   }
+
+  // ---------- スロット ----------
 
   private createMachineAndReels(): void {
     const m = layout.machine;
@@ -97,53 +129,22 @@ export class PlayScene extends Phaser.Scene {
     lever.on('pointerdown', () => this.onSpinButton());
   }
 
-  private createHud(): void {
-    const h = layout.hud;
-    this.coinText = this.add
-      .text(h.coinX, h.coinY, '', { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 })
-      .setDepth(10);
-    this.updateCoinText();
-
-    this.resultText = this.add
-      .text(layout.gameWidth / 2, layout.spawnFx.startY - 40, '', {
-        fontFamily: FONT,
-        fontSize: '30px',
-        color: '#fff2d0',
-        stroke: '#000',
-        strokeThickness: 6,
-        align: 'center',
-      })
-      .setOrigin(0.5, 1)
-      .setDepth(10);
-
-    this.add
-      .text(layout.gameWidth / 2, h.coinY + 70, '試作：スロット本体（戦闘は次の段階）', {
-        fontFamily: FONT,
-        fontSize: '22px',
-        color: '#c9b48a',
-        stroke: '#000',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(10);
-  }
-
   private createButtons(): void {
     const b = layout.buttons;
-    const make = (x: number, label: string, color: number, onTap: () => void) => {
-      const bg = this.add.rectangle(x, b.y, b.width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(10);
+    const make = (x: number, color: number, onTap: () => void) => {
+      const bg = this.add.rectangle(x, b.y, b.width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
       const text = this.add
-        .text(x, b.y, label, { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+        .text(x, b.y, '', { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
         .setOrigin(0.5)
-        .setDepth(11);
+        .setDepth(HUD_DEPTH + 1);
       bg.setInteractive({ useHandCursor: true });
       bg.on('pointerdown', onTap);
       return { bg, text };
     };
-    const auto = make(b.autoX, '', 0x2b2620, () => this.toggleAuto());
+    const auto = make(b.autoX, 0x2b2620, () => this.toggleAuto());
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
-    this.spinLabel = make(b.spinX, '', 0x5a2a14, () => this.onSpinButton()).text;
+    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
     this.refreshButtons();
   }
 
@@ -181,7 +182,6 @@ export class PlayScene extends Phaser.Scene {
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
-    this.resultText.setText('');
     let stopped = 0;
     for (const reel of this.reels) {
       reel.start(() => {
@@ -217,8 +217,7 @@ export class PlayScene extends Phaser.Scene {
       config.reels,
       this.reels.map((r) => r.stop),
     );
-    const result = evaluate(grid, config, symbols);
-    this.applyResult(result);
+    this.applyResult(evaluate(grid, config, symbols));
     this.refreshButtons();
     if (this.auto) {
       this.autoTimer = this.time.delayedCall(slotData.timing.autoSpinIntervalMs, () => {
@@ -229,58 +228,143 @@ export class PlayScene extends Phaser.Scene {
 
   private applyResult(result: SpinResult): void {
     this.coins += result.coins;
-    this.updateCoinText();
 
     // 揃った線の窓を光らせる
     for (const win of result.lineWins) {
       config.paylines[win.line].forEach((row, reel) => this.flashCell(this.cellRects[reel][row]));
     }
 
-    const lines: string[] = [];
-    if (result.spawns.length > 0) {
-      lines.push(
-        '出撃：' +
-          result.spawns
-            .map((s) => {
-              const tier = unitData.tierNames[s.tier] ?? '';
-              return `${unitById.get(s.unit)?.name ?? s.unit}${tier ? `（${tier}）` : ''}`;
-            })
-            .join('・'),
-      );
+    const deployed: string[] = [];
+    let full = false;
+    for (const s of result.spawns) {
+      if (this.battle.spawnUnit(s.unit, s.tier)) {
+        const tier = unitData.tierNames[s.tier] ?? '';
+        deployed.push(`${unitById.get(s.unit)?.name ?? s.unit}${tier ? `（${tier}）` : ''}`);
+      } else {
+        full = true;
+      }
     }
+
+    const lines: string[] = [];
+    if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
+    if (full) lines.push('ユニットが満員で出撃できない');
     if (result.coins > 0) lines.push(`+${result.coins} コイン`);
     // TODO(仕様未定): ガラクタの防壁とボーナス状態は S5 で作る。今は表示だけ
     if (result.junk > 0) lines.push(`ガラクタ +${result.junk}`);
     if (result.bonus) lines.push('ボーナス！');
     this.resultText.setText(lines.join('\n'));
-
-    result.spawns.forEach((s, i) => this.playSpawnFx(s.unit, s.tier, i, result.spawns.length));
-  }
-
-  /** 出撃の仮表示：ユニットが上へ進んで消える（戦闘は S2 で作る） */
-  private playSpawnFx(unitId: string, tier: number, index: number, count: number): void {
-    const fx = layout.spawnFx;
-    const x = (layout.gameWidth / (count + 1)) * (index + 1);
-    const img = this.add.image(x, fx.startY, `unit_${unitId}`).setDepth(5);
-    const h = fx.unitHeight * (1 + (tier - 1) * fx.tierScaleStep);
-    img.setScale(h / img.height);
-    if (tier >= 3) img.setTint(0xffe08a);
-    this.tweens.add({
-      targets: img,
-      y: fx.endY,
-      alpha: { from: 1, to: 0 },
-      duration: fx.durationMs,
-      ease: 'Sine.easeIn',
-      onComplete: () => img.destroy(),
-    });
   }
 
   private flashCell(rect: Phaser.Geom.Rectangle): void {
-    const g = this.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height).setStrokeStyle(5, 0xffd34d).setDepth(6);
+    const g = this.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height).setStrokeStyle(5, 0xffd34d).setDepth(HUD_DEPTH);
     this.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: 900, repeat: 1, onComplete: () => g.destroy() });
   }
 
-  private updateCoinText(): void {
+  // ---------- 戦闘 ----------
+
+  private handleBattleEvents(events: readonly BattleEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'death':
+          if (e.side === 'enemy') this.coins += e.coins;
+          break;
+        case 'baseHit':
+          this.cameras.main.shake(80, 0.004);
+          break;
+        case 'floorStart':
+          this.showBanner(`階層 ${e.floor}`, '#f0d9a8');
+          break;
+        case 'floorClear':
+          this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
+          break;
+        case 'defeat':
+          this.battleView.clear();
+          // TODO(仕様未定): S6で転生を作るまでは、同じ階層をやり直す
+          this.showBanner(`拠点が破壊された\n階層 ${e.floor} をやり直す`, '#ff7a5c');
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  private showBanner(text: string, color: string): void {
+    const h = layout.hud;
+    this.tweens.killTweensOf(this.bannerText);
+    this.bannerText.setText(text).setColor(color).setAlpha(0).setScale(0.8);
+    this.tweens.add({
+      targets: this.bannerText,
+      alpha: 1,
+      scale: 1,
+      duration: 250,
+      yoyo: true,
+      hold: 1000,
+      ease: 'Back.easeOut',
+    });
+    this.bannerText.y = h.bannerY;
+  }
+
+  // ---------- HUD ----------
+
+  private createHud(): void {
+    const h = layout.hud;
+    const W = layout.gameWidth;
+    const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
+    this.coinText = this.add.text(h.margin, h.rowY, '', style).setDepth(HUD_DEPTH);
+    this.floorText = this.add
+      .text(W - h.margin, h.rowY, '', { ...style, color: '#f0d9a8' })
+      .setOrigin(1, 0)
+      .setDepth(HUD_DEPTH);
+
+    // 拠点の体力
+    this.add
+      .rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
+      .setOrigin(0, 0)
+      .setStrokeStyle(2, 0xd9a441)
+      .setDepth(HUD_DEPTH);
+    this.baseBar = this.add.rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
+    const small = { fontFamily: FONT, fontSize: '22px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 };
+    this.baseText = this.add
+      .text(h.margin + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
+      .setOrigin(0.5)
+      .setDepth(HUD_DEPTH);
+    this.unitText = this.add
+      .text(W - h.margin, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
+      .setOrigin(1, 0.5)
+      .setDepth(HUD_DEPTH);
+
+    this.resultText = this.add
+      .text(W / 2, h.resultY, '', {
+        fontFamily: FONT,
+        fontSize: `${h.resultFontSize}px`,
+        color: '#fff2d0',
+        stroke: '#000',
+        strokeThickness: 5,
+        align: 'center',
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(HUD_DEPTH);
+
+    this.bannerText = this.add
+      .text(W / 2, h.bannerY, '', {
+        fontFamily: FONT,
+        fontSize: `${h.bannerFontSize}px`,
+        color: '#f0d9a8',
+        stroke: '#000',
+        strokeThickness: 8,
+        align: 'center',
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(HUD_DEPTH + 10);
+  }
+
+  private updateHud(): void {
+    const b = this.battle;
     this.coinText.setText(`コイン ${this.coins}`);
+    this.floorText.setText(`階層 ${b.floor}`);
+    this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
+    this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
+    this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
   }
 }

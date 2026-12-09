@@ -1,0 +1,31 @@
+{
+  "field": {
+    "laneLeft": 250,
+    "laneRight": 470,
+    "enemySpawnY": 170,
+    "baseY": 650,
+    "rallyY": 560
+  },
+  "baseHp": 200,
+  "maxUnits": 8,
+  "unitAggroRange": 260,
+  "tierMultiplier": [
+    1,
+    1,
+    1.6,
+    2.5
+  ],
+  "floor": {
+    "enemyCountBase": 5,
+    "enemyCountPerFloor": 1,
+    "enemyCountMax": 30,
+    "spawnIntervalMs": 1100,
+    "hpGrowthPerFloor": 0.25,
+    "atkGrowthPerFloor": 0.15,
+    "coinGrowthPerFloor": 0.1,
+    "startDelayMs": 1500,
+    "clearDelayMs": 1800,
+    "defeatDelayMs": 2500
+  },
+  "minSpacing": 34
+}

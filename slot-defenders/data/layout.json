@@ -7,8 +7,34 @@
     "x": 360,
     "y": 572,
     "scale": 1.0,
-    "cellsX": [[242, 322], [345, 426], [450, 529]],
-    "cellsY": [[327, 410], [430, 513], [535, 618]],
+    "cellsX": [
+      [
+        242,
+        322
+      ],
+      [
+        345,
+        426
+      ],
+      [
+        450,
+        529
+      ]
+    ],
+    "cellsY": [
+      [
+        327,
+        410
+      ],
+      [
+        430,
+        513
+      ],
+      [
+        535,
+        618
+      ]
+    ],
     "symbolFill": 0.95
   },
   "buttons": {
@@ -19,15 +45,19 @@
     "spinX": 570
   },
   "hud": {
-    "coinX": 24,
-    "coinY": 24,
-    "fontSize": 40
+    "margin": 24,
+    "rowY": 24,
+    "fontSize": 36,
+    "barY": 82,
+    "barWidth": 300,
+    "barHeight": 18,
+    "resultY": 120,
+    "resultFontSize": 26,
+    "bannerY": 400,
+    "bannerFontSize": 56
   },
-  "spawnFx": {
-    "startY": 640,
-    "endY": 220,
-    "durationMs": 1400,
-    "unitHeight": 150,
-    "tierScaleStep": 0.25
+  "battleView": {
+    "tierScaleStep": 0.2,
+    "depthHud": 3000
   }
 }
