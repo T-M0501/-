@@ -842,7 +842,9 @@ export class PlayScene extends Phaser.Scene {
     this.sinceHigh = roll.sinceHigh;
     const best = [...result.summons].sort((a, b) => b.lines - a.lines)[0];
     const jackpotUnit = result.jackpot ? symbolById.get(result.jackpot)?.unit : undefined;
-    const kind = jackpotUnit ?? best?.unit ?? units[this.rng.int(0, units.length - 1)].id;
+    // 揃った図柄があればそのユニットを summon.lineUnitChance の確率で。それ以外は全ユニット（図柄のない排出専用も含む）から
+    const fromLine = best && this.rng.chance(summonCfg.lineUnitChance ?? 1) ? best.unit : undefined;
+    const kind = jackpotUnit ?? fromLine ?? units[this.rng.int(0, units.length - 1)].id;
     const rank = roll.rank;
     const name = unitById.get(kind)?.name ?? kind;
     const f = this.battle.summon(kind, rank);

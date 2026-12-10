@@ -11,6 +11,8 @@ export interface SummonConfig {
   rankWeights: Record<SummonGrade, number[]>;
   /** 天井：minRank 以上が every 回出なければ、次はかならず minRank 以上 */
   pity: { every: number; minRank: number };
+  /** 線が揃ったとき、その図柄のユニットが出る確率（残りは全ユニットから。無ければ1） */
+  lineUnitChance?: number;
   /** 大当たりのランク（開放の上限を超えてよい） */
   jackpotRank: number;
 }

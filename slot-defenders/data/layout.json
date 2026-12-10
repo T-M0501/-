@@ -21,7 +21,7 @@
   "battleView": { "tierScaleStep": 0.2, "depthHud": 3000, "bossBarWidth": 160, "bossReelSize": 40, "wallDisplayHeight": 190, "wallBarWidth": 120, "wallSpan": 1.3,
     "motion": { "spawnMs": 220, "bobPx": 3, "bobSpeed": 0.012, "breathe": 0.03, "breatheMs": 1600, "kickMs": 160, "lungePx": 14, "recoilPx": 6, "meleeRange": 60, "hitFlashMs": 70, "bossSwayDeg": 1.5, "bossSwayMs": 2400, "deathMs": 380 },
     "attack": {
-      "styles": { "infantry": "gun", "heavy_mech": "swing", "tesla": "zap", "drone": "gun", "spider_tank": "cannon",
+      "styles": { "infantry": "gun", "heavy_mech": "swing", "tesla": "zap", "drone": "gun", "spider_tank": "cannon", "spearman": "swing", "crossbow": "gun", "pipe_shield": "swing", "flamer": "gun",
                   "rat": "bite", "wraith": "swing", "raider": "drill", "locomotive": "boss", "clocktower": "boss" },
       "windupMs": 120, "strikeMs": 170, "swingDeg": 16, "windBackPx": 8, "lungePx": 18, "recoilPx": 7, "bossLungePx": 30,
       "bulletMs": 80, "shellMs": 240, "shellArc": 40, "boltMs": 140,
