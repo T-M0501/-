@@ -1,0 +1,62 @@
+{
+  "reels": [
+    ["gun", "gear", "propeller", "lightning", "gun", "hammer", "propeller", "seven", "gun", "junk", "propeller", "gear", "gun", "cannon", "propeller", "lightning", "gun", "valve", "propeller", "hammer", "cannon"],
+    ["gun", "lightning", "propeller", "gear", "gun", "hammer", "propeller", "cannon", "gun", "seven", "propeller", "lightning", "gun", "gear", "propeller", "cannon", "gun", "hammer", "propeller", "valve", "junk"],
+    ["gun", "hammer", "propeller", "cannon", "gun", "gear", "propeller", "lightning", "gun", "cannon", "propeller", "valve", "gun", "hammer", "propeller", "seven", "gun", "gear", "propeller", "lightning", "junk"]
+  ],
+  "paylines": [[1, 1, 1], [0, 0, 0], [2, 2, 2], [0, 1, 2], [2, 1, 0]],
+  "deployRow": 1,
+  "maxSlip": 4,
+  "coinPerGearOnDeployRow": 2,
+  "roles": [
+    { "id": "replay", "name": "再始動", "kind": "line", "symbol": "propeller", "coins": 0, "replay": true },
+    { "id": "bell", "name": "装填", "kind": "line", "symbol": "gun", "coins": 8 },
+    { "id": "cherry_weak", "name": "角歯車", "kind": "leftCorner", "symbol": "gear", "coins": 4, "rare": true },
+    { "id": "cherry_strong", "name": "中段歯車", "kind": "leftMiddle", "symbol": "gear", "coins": 4, "rare": true },
+    { "id": "suika", "name": "稲妻", "kind": "line", "symbol": "lightning", "coins": 15, "rare": true },
+    { "id": "chance", "name": "鉄槌目", "kind": "line", "symbol": "hammer", "coins": 6, "rare": true },
+    { "id": "strong_bell", "name": "砲撃", "kind": "line", "symbol": "cannon", "coins": 10, "rare": true },
+    { "id": "big", "name": "七の刻", "kind": "line", "symbol": "seven", "coins": 0, "bonus": "big" },
+    { "id": "reg", "name": "蒸気噴出", "kind": "line", "symbol": "valve", "coins": 0, "bonus": "reg" }
+  ],
+  "lottery": {
+    "denominator": 65536,
+    "smallRoles": {
+      "normal": { "replay": 8978, "bell": 9362, "cherry_weak": 1638, "cherry_strong": 218, "suika": 819, "chance": 437, "strong_bell": 655 },
+      "bonusGame": { "replay": 8978, "bell": 49152, "cherry_weak": 1638, "suika": 819 }
+    },
+    "bonusChance": {
+      "normal": { "none": [0.0002, 0.0003], "cherry_weak": [0.012, 0.025], "cherry_strong": [0.2, 0.12], "suika": [0.01, 0.01], "chance": [0.05, 0.05], "strong_bell": [0.012, 0.012] },
+      "high": { "none": [0.0005, 0.0007], "cherry_weak": [0.07, 0.07], "cherry_strong": [0.35, 0.2], "suika": [0.1, 0.07], "chance": [0.2, 0.12], "strong_bell": [0.07, 0.07] },
+      "super": { "none": [0.004, 0.004], "cherry_weak": [0.35, 0.2], "cherry_strong": [0.75, 0.25], "suika": [0.45, 0.2], "chance": [0.55, 0.2], "strong_bell": [0.35, 0.15] }
+    },
+    "modeUp": {
+      "normal": {
+        "cherry_weak": { "high": 0.1, "super": 0.01 },
+        "cherry_strong": { "high": 0.4, "super": 0.3 },
+        "suika": { "high": 0.2, "super": 0.03 },
+        "chance": { "high": 0.4, "super": 0.1 },
+        "strong_bell": { "high": 0.15, "super": 0.02 }
+      },
+      "high": { "cherry_weak": { "super": 0.1 }, "cherry_strong": { "super": 0.6 }, "suika": { "super": 0.2 }, "chance": { "super": 0.3 }, "strong_bell": { "super": 0.05 } },
+      "super": {}
+    },
+    "modeDown": { "high": { "to": "normal", "chance": 0.04 }, "super": { "to": "high", "chance": 0.1 } },
+    "afterBonusMode": { "normal": 0.8, "high": 0.2 },
+    "ceilingSpins": 700,
+    "ceilingBonus": "big",
+    "notice": { "immediateChance": 0.4, "preludeSpins": [3, 10], "fakePreludeChance": { "normal": 0.06, "high": 0.15, "super": 0.25 } },
+    "stageWeights": { "normal": { "works": 85, "steam": 12, "furnace": 3 }, "high": { "works": 30, "steam": 60, "furnace": 10 }, "super": { "works": 10, "steam": 30, "furnace": 60 } }
+  },
+  "bonus": { "big": { "spins": 20, "coinMult": 2, "tierBonus": 1 }, "reg": { "spins": 8, "coinMult": 2, "tierBonus": 1 } },
+  "timing": { "autoSpinIntervalMs": 1800, "replaySpinIntervalMs": 300, "spinSpeedSymbolsPerSec": 16, "firstAutoStopMs": 900, "autoStopGapMs": 350, "minTravelSymbols": 3, "settleMs": 160 },
+  "startCoins": 0,
+  "stages": {
+    "works": { "name": "煤の工房", "image": null, "tint": "0xffffff" },
+    "steam": { "name": "蒸気溜まり", "image": "bg/24_bg_stage_steam.webp", "tint": "0xc9dcff" },
+    "furnace": { "name": "赤熱炉", "image": "bg/25_bg_stage_furnace.webp", "tint": "0xffa585" },
+    "prelude": { "name": "刻鐘の路地", "image": "bg/26_bg_stage_prelude.webp", "tint": "0xa898e0" },
+    "big": { "name": "七の刻", "image": "bg/27_bg_stage_big.webp", "tint": "0xffd88a" },
+    "reg": { "name": "蒸気噴出", "image": "bg/28_bg_stage_reg.webp", "tint": "0x9fe8e0" }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "gameWidth": 720,
+  "gameHeight": 1280,
+  "background": "bg/20_bg_industrial_street.webp",
+  "machine": {
+    "image": "base/11_base_steam_slot_machine.webp",
+    "x": 360,
+    "y": 572,
+    "scale": 1.0,
+    "cellsX": [[242, 322], [345, 426], [450, 529]],
+    "cellsY": [[327, 410], [430, 513], [535, 618]],
+    "symbolFill": 0.95
+  },
+  "buttons": { "height": 64, "width": 200, "y": 1240, "autoX": 150, "spinX": 570, "upgradeX": 360, "upgradeWidth": 180 },
+  "hud": { "margin": 24, "rowY": 24, "fontSize": 36, "barY": 82, "barWidth": 300, "barHeight": 18, "resultY": 268, "resultFontSize": 26, "bannerY": 400, "bannerFontSize": 56 },
+  "battleView": { "tierScaleStep": 0.2, "depthHud": 3000, "bossBarWidth": 160, "bossReelSize": 40, "wallDisplayHeight": 50, "wallBarWidth": 120 },
+  "upgradePanel": { "top": 118, "bottom": 648, "left": 16, "right": 704, "titleHeight": 56, "rowHeight": 58, "iconSize": 48, "buyWidth": 160, "buyHeight": 48, "fontSize": 24 },
+  "dialogue": { "left": 16, "top": 112, "width": 688, "height": 146 },
+  "retryButton": { "x": 548, "y": 330, "width": 300, "height": 60 },
+  "slotInfo": { "x": 360, "y": 808, "fontSize": 22 },
+  "noticeLamp": { "x": 218, "y": 714, "radius": 34, "color": "0xff5a2a" },
+  "cutin": { "y": 330, "width": 720, "durationMs": 1300, "alpha": 0.85 },
+  "rebirthButton": { "x": 122, "y": 330, "width": 196, "height": 60, "confirmMs": 3000, "fontSize": 24 },
+  "rewind": { "delayMs": 1600, "fadeMs": 500, "spinMs": 1100, "clockRadius": 150 },
+  "shop": {
+    "titleY": 40, "titleSize": 40, "bgOffsetY": -300,
+    "portrait": { "x": 360, "y": 368, "height": 420 },
+    "summary": { "x": 360, "y": 74, "fontSize": 22, "lineSpacing": 4, "gemFontSize": 26 },
+    "dialogue": { "left": 16, "top": 424, "width": 688, "height": 132 },
+    "panel": { "top": 566, "bottom": 1136, "left": 16, "right": 704, "titleHeight": 56, "rowHeight": 72, "iconSize": 48, "buyWidth": 160, "buyHeight": 52, "fontSize": 24 },
+    "leave": { "x": 360, "y": 1212, "width": 400, "height": 80, "fontSize": 34 },
+    "idleMs": 25000, "pokeCount": 4,
+    "background": "bg/30_bg_midnight_pawnshop.webp", "portraitImage": "characters/31_char_dross.webp"
+  }
+}

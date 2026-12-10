@@ -1,0 +1,239 @@
+import Phaser from 'phaser';
+import { JAMMED, type BattleEvent, type Fighter } from '../systems/battle/battle';
+
+export interface BattleViewOptions {
+  /** 種類ごとの表示の高さ（px） */
+  displayHeight: (side: Fighter['side'], kind: string) => number;
+  tierScaleStep: number;
+  fontFamily: string;
+  /** ボスのリールが回っている間に見せる図柄 */
+  reelSymbols: string[];
+  bossBarWidth: number;
+  bossReelSize: number;
+  wallBarWidth: number;
+}
+
+interface BossParts {
+  name: Phaser.GameObjects.Text;
+  reels: Phaser.GameObjects.Image[];
+  crosses: Phaser.GameObjects.Text[];
+  jamText: Phaser.GameObjects.Text;
+  spinning: boolean;
+}
+
+interface FighterSprite {
+  img: Phaser.GameObjects.Image;
+  bar: Phaser.GameObjects.Rectangle;
+  barBg: Phaser.GameObjects.Rectangle;
+  height: number;
+  barWidth: number;
+  boss?: BossParts;
+}
+
+const BAR_WIDTH = 44;
+
+/** 戦闘の表示。ロジック（Battle）の状態を毎フレーム写すだけ */
+export class BattleView {
+  private sprites = new Map<number, FighterSprite>();
+  private spinTick = 0;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly opt: BattleViewOptions,
+  ) {}
+
+  sync(fighters: readonly Fighter[], dtMs = 16): void {
+    this.spinTick += dtMs;
+    const alive = new Set<number>();
+    for (const f of fighters) {
+      alive.add(f.id);
+      const s = this.sprites.get(f.id) ?? this.create(f);
+      s.img.setPosition(f.x, f.y);
+      // 防壁は敵より手前に描かない（敵が上からたたく見た目にする）
+      s.img.setDepth(f.wall ? f.y - 30 : f.y);
+      // ボスは上が吹き出しに隠れやすいので、体力やリールを足もとに出す
+      const top = s.boss ? f.y + 12 : f.y - s.height - 6;
+      s.barBg.setPosition(f.x - s.barWidth / 2, top).setDepth(f.y + 0.1);
+      s.bar.setPosition(f.x - s.barWidth / 2, top).setDepth(f.y + 0.2);
+      s.bar.width = s.barWidth * Math.max(0, f.hp / f.maxHp);
+      if (s.boss && f.boss) this.syncBoss(s.boss, f, top);
+    }
+    for (const [id, s] of this.sprites) {
+      if (!alive.has(id)) this.remove(id, s);
+    }
+  }
+
+  /** 攻撃の線、倒れたときのコインなど、一瞬の表示 */
+  playEvents(events: readonly BattleEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'attack':
+          this.tracer(e.x1, e.y1, e.x2, e.y2, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
+          break;
+        case 'death':
+          if (e.side === 'enemy' && e.coins > 0) this.popText(e.x, e.y - 40, `+${e.coins}`, '#f5c96a');
+          break;
+        case 'bossSpinStart': {
+          const b = this.sprites.get(e.id)?.boss;
+          if (b) {
+            b.spinning = true;
+            for (const c of b.crosses) c.setVisible(false);
+            for (const r of b.reels) r.clearTint();
+          }
+          break;
+        }
+        case 'bossSpinResult': {
+          const b = this.sprites.get(e.id)?.boss;
+          if (!b) break;
+          b.spinning = false;
+          e.symbols.forEach((sym, i) => {
+            const jammed = sym === JAMMED;
+            b.reels[i].setTexture(jammed ? 'sym_junk' : `sym_${sym}`);
+            if (jammed) b.reels[i].setTint(0x884444);
+            b.crosses[i].setVisible(jammed);
+          });
+          break;
+        }
+        case 'bossSpecial': {
+          this.scene.cameras.main.shake(300, 0.012);
+          this.scene.cameras.main.flash(250, 255, 80, 40);
+          this.popText(e.x, e.y - 120, '必殺！', '#ff6a4a', 44);
+          break;
+        }
+        case 'strike':
+          this.scene.cameras.main.flash(180, 200, 220, 255);
+          for (const t of e.targets) this.bolt(t.x, t.y);
+          break;
+        case 'heal':
+          if (e.base > 0) this.popText(360, 600, `拠点 +${Math.round(e.base)}`, '#9ff0a8', 30);
+          break;
+        case 'reinforce':
+          this.popText(360, 210, `敵 +${e.count}`, '#ff7a5c', 34);
+          break;
+        case 'wallBuilt':
+          this.popText(e.x, e.y - 50, e.repaired ? '防壁 修理' : '防壁！', '#d9c7a0', 32);
+          break;
+        case 'bossJam': {
+          const s = this.sprites.get(e.id);
+          if (s) this.popText(s.img.x, s.img.y - s.height / 2, '妨害！', '#9fd3ff', 34);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
+  /** 上から落ちる稲妻 */
+  private bolt(x: number, y: number): void {
+    const g = this.scene.add.graphics().setDepth(2500);
+    g.lineStyle(4, 0xe8f4ff, 1);
+    g.beginPath();
+    let px = x + Phaser.Math.Between(-30, 30);
+    let py = y - 160;
+    g.moveTo(px, py);
+    for (let i = 0; i < 5; i++) {
+      px = x + Phaser.Math.Between(-18, 18);
+      py += 32;
+      g.lineTo(px, py);
+    }
+    g.lineTo(x, y - 20);
+    g.strokePath();
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 350, onComplete: () => g.destroy() });
+  }
+
+  clear(): void {
+    for (const [id, s] of this.sprites) this.remove(id, s);
+  }
+
+  private create(f: Fighter): FighterSprite {
+    const key = f.side === 'ally' ? `unit_${f.kind}` : `enemy_${f.kind}`;
+    const height = this.opt.displayHeight(f.side, f.kind) * (1 + (f.tier - 1) * this.opt.tierScaleStep);
+    const img = this.scene.add.image(f.x, f.y, key).setOrigin(0.5, 1);
+    img.setScale(height / img.height);
+    if (f.side === 'ally' && f.tier >= 3) img.setTint(0xffe6a0);
+    const barWidth = f.boss ? this.opt.bossBarWidth : f.wall ? this.opt.wallBarWidth : BAR_WIDTH;
+    const barH = f.boss ? 10 : 5;
+    const color = f.side === 'ally' ? 0x6fd36f : 0xe0533a;
+    const barBg = this.scene.add.rectangle(0, 0, barWidth, barH, 0x000000, 0.7).setOrigin(0, 0.5);
+    const bar = this.scene.add.rectangle(0, 0, barWidth, barH, color).setOrigin(0, 0.5);
+    img.setAlpha(0);
+    this.scene.tweens.add({ targets: img, alpha: 1, duration: f.boss ? 600 : 200 });
+    const s: FighterSprite = { img, bar, barBg, height, barWidth };
+    if (f.boss) s.boss = this.createBossParts(f);
+    this.sprites.set(f.id, s);
+    return s;
+  }
+
+  private createBossParts(f: Fighter): BossParts {
+    const size = this.opt.bossReelSize;
+    const font = this.opt.fontFamily;
+    const name = this.scene.add
+      .text(0, 0, f.boss?.def.name ?? '', { fontFamily: font, fontSize: '22px', color: '#ffd0c0', stroke: '#000', strokeThickness: 5 })
+      .setOrigin(0.5, 1);
+    const reels = [0, 1, 2].map(() => {
+      const r = this.scene.add.image(0, 0, `sym_${this.opt.reelSymbols[0]}`);
+      r.setDisplaySize(size, size);
+      return r;
+    });
+    const crosses = [0, 1, 2].map(() =>
+      this.scene.add
+        .text(0, 0, '×', { fontFamily: font, fontSize: `${size}px`, color: '#ff4a3a', stroke: '#000', strokeThickness: 4 })
+        .setOrigin(0.5)
+        .setVisible(false),
+    );
+    const jamText = this.scene.add
+      .text(0, 0, '', { fontFamily: font, fontSize: '20px', color: '#9fd3ff', stroke: '#000', strokeThickness: 4 })
+      .setOrigin(0, 0.5);
+    return { name, reels, crosses, jamText, spinning: false };
+  }
+
+  private syncBoss(b: BossParts, f: Fighter, barTop: number): void {
+    const size = this.opt.bossReelSize;
+    const depth = 1900;
+    const reelY = barTop + 12 + size / 2;
+    b.name.setPosition(f.x, barTop - 6).setDepth(depth);
+    b.reels.forEach((r, i) => {
+      const x = f.x + (i - 1) * (size + 4);
+      r.setPosition(x, reelY).setDepth(depth);
+      b.crosses[i].setPosition(x, reelY).setDepth(depth + 1);
+      if (b.spinning) {
+        const syms = this.opt.reelSymbols;
+        r.setTexture(`sym_${syms[Math.floor(this.spinTick / 70 + i * 3) % syms.length]}`);
+        r.setDisplaySize(size, size);
+      }
+    });
+    const jams = f.boss?.jams ?? 0;
+    b.jamText.setText(jams > 0 ? `妨害×${jams}` : '');
+    b.jamText.setPosition(f.x + 1.5 * (size + 4) + 6, reelY).setDepth(depth);
+  }
+
+  private remove(id: number, s: FighterSprite): void {
+    this.sprites.delete(id);
+    s.bar.destroy();
+    s.barBg.destroy();
+    if (s.boss) {
+      s.boss.name.destroy();
+      s.boss.jamText.destroy();
+      for (const r of s.boss.reels) r.destroy();
+      for (const c of s.boss.crosses) c.destroy();
+    }
+    this.scene.tweens.add({ targets: s.img, alpha: 0, y: s.img.y + 10, duration: 300, onComplete: () => s.img.destroy() });
+  }
+
+  private tracer(x1: number, y1: number, x2: number, y2: number, color: number, splash: number): void {
+    const g = this.scene.add.graphics().setDepth(2000);
+    // 体の中ほどから撃つ
+    g.lineStyle(3, color, 0.9).lineBetween(x1, y1 - 30, x2, y2 - 30);
+    if (splash > 0) g.lineStyle(3, color, 0.7).strokeCircle(x2, y2 - 30, splash);
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 160, onComplete: () => g.destroy() });
+  }
+
+  popText(x: number, y: number, text: string, color: string, size = 26): void {
+    const t = this.scene.add
+      .text(x, y, text, { fontFamily: this.opt.fontFamily, fontSize: `${size}px`, color, stroke: '#000', strokeThickness: 5 })
+      .setOrigin(0.5)
+      .setDepth(2100);
+    this.scene.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 900, onComplete: () => t.destroy() });
+  }
+}

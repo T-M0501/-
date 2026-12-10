@@ -1,0 +1,8 @@
+{
+  "secondsPerFloor": 60,
+  "efficiency": 0.5,
+  "maxHours": 8,
+  "minAwaySeconds": 60,
+  "autosaveMs": 10000,
+  "startBannerDelayMs": 2200
+}

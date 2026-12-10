@@ -1,0 +1,1014 @@
+import Phaser from 'phaser';
+import battleData from '../../data/battle.json';
+import bossData from '../../data/bosses.json';
+import dialogueData from '../../data/dialogue.json';
+import enemyData from '../../data/enemies.json';
+import layout from '../../data/layout.json';
+import presentationData from '../../data/presentations.json';
+import slotData from '../../data/slot.json';
+import symbolData from '../../data/symbols.json';
+import unitData from '../../data/units.json';
+import upgradeData from '../../data/upgrades.json';
+import metaData from '../../data/meta.json';
+import idleData from '../../data/idle.json';
+import {
+  Battle,
+  bossTypeForFloor,
+  type BattleConfig,
+  type BattleEvent,
+  type BossConfig,
+  type BossType,
+  type EnemyDef,
+  type UnitDef,
+} from '../systems/battle/battle';
+import { type DialogueBook } from '../systems/dialogue/dialogue';
+import {
+  canRebirthManually,
+  ceilingFor,
+  combineModifiers,
+  gemsFor,
+  metaModifiers,
+  startFloorFor,
+  type MetaConfig,
+  type MetaModifiers,
+  type RunSummary,
+} from '../systems/meta/meta';
+import { createRng, type Rng } from '../systems/rng';
+import { aimPress, chooseStop } from '../systems/slot/control';
+import { pickEffect, situationOf, type EffectDef, type PresentationConfig } from '../systems/slot/presentation';
+import { SlotMachine, type BonusDef, type LotteryConfig, type MachineEvent, type SpinPlan } from '../systems/slot/machine';
+import {
+  evaluate,
+  gridFromStops,
+  randomStops,
+  type BonusType,
+  type SlotConfig,
+  type SpinResult,
+  type SymbolDef,
+} from '../systems/slot/slot';
+import { buy, canBuy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
+import { BattleView } from '../ui/BattleView';
+import { DialogueBox } from '../ui/DialogueBox';
+import { UpgradePanel } from '../ui/UpgradePanel';
+import { ReelView } from '../ui/ReelView';
+import { getBook, getMeta, persist, takeCarry, takeLoadedRun } from './session';
+import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
+import type { RunSave } from '../systems/save/save';
+
+const config = slotData as unknown as SlotConfig;
+const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
+const bonusDefs = slotData.bonus as Record<BonusType, BonusDef>;
+const roleById = new Map(config.roles.map((r) => [r.id, r]));
+const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
+const presentationCfg = presentationData as unknown as PresentationConfig;
+const stageDefs = slotData.stages as Record<string, { name: string; image: string | null; tint: string }>;
+const symbols = symbolData.symbols as SymbolDef[];
+const units = unitData.units as (UnitDef & { displayHeight: number })[];
+const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
+const unitById = new Map(units.map((u) => [u.id, u]));
+const enemyById = new Map(enemies.map((e) => [e.id, e]));
+const upgradeDefs = upgradeData.upgrades as (UpgradeDef & { icon: string })[];
+const metaCfg = metaData as MetaConfig;
+const idleCfg = idleData as IdleConfig;
+const bossCfg = bossData as BossConfig;
+const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
+/** 図柄ID → ボスのリールを止める数（歯車など） */
+const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
+
+const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
+const HUD_DEPTH = layout.battleView.depthHud;
+
+export class PlayScene extends Phaser.Scene {
+  private rng!: Rng;
+  private reels: ReelView[] = [];
+  private battle!: Battle;
+  private battleView!: BattleView;
+  private coins = 0;
+  private levels: UpgradeLevels = {};
+  private modifiers: Modifiers = computeModifiers(upgradeDefs, {});
+  private upgradePanel!: UpgradePanel<UpgradeDef & { icon: string }>;
+  private auto = false;
+  private spinning = false;
+  private autoTimer: Phaser.Time.TimerEvent | null = null;
+  private stopTimers: Phaser.Time.TimerEvent[] = [];
+  private coinText!: Phaser.GameObjects.Text;
+  private floorText!: Phaser.GameObjects.Text;
+  private unitText!: Phaser.GameObjects.Text;
+  private baseBar!: Phaser.GameObjects.Rectangle;
+  private baseText!: Phaser.GameObjects.Text;
+  private resultText!: Phaser.GameObjects.Text;
+  private bannerText!: Phaser.GameObjects.Text;
+  private spinLabel!: Phaser.GameObjects.Text;
+  private autoLabel!: Phaser.GameObjects.Text;
+  private autoBg!: Phaser.GameObjects.Rectangle;
+  /** 窓の位置（画面座標）。[リール][行] */
+  private cellRects: Phaser.Geom.Rectangle[][] = [];
+  private dialogue!: DialogueBox;
+  private book!: DialogueBook;
+  private spinCount = 0;
+  /** この回転で、自分の指でリールを止めたか（目押し） */
+  private manualStop = false;
+  /** 戦場にいるボスのID → 種類（倒したときの台詞に使う） */
+  private bossIds = new Map<number, BossType>();
+  private retryButton!: Phaser.GameObjects.Container;
+  /** めぐり釜の内部状態（抽選・モード・ステージ・ボーナス） */
+  private machine!: SlotMachine;
+  /** この回転の抽選結果 */
+  private plan: SpinPlan | null = null;
+  /** この回転で止める位置が決まったリール（まだなら null） */
+  private decided: (number | null)[] = [];
+  private bg!: Phaser.GameObjects.Image;
+  private slotInfoText!: Phaser.GameObjects.Text;
+  private noticeLamp!: Phaser.GameObjects.Arc;
+  private lastReplay = false;
+  /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
+  private forcedEffects: string[] = [];
+  /** 結晶で買った永久強化の効果（転生しても残る） */
+  private meta!: MetaModifiers;
+  /** この周で到達した最高の階層と、倒したボスの数（転生のときの結晶の計算に使う） */
+  private runMaxFloor = 1;
+  private runStartFloor = 1;
+  private midKills = 0;
+  private bigKills = 0;
+  /** 転生に向かっている（時計の巻き戻し中） */
+  private rebirthing = false;
+  private rebirthButton!: Phaser.GameObjects.Container;
+  private rebirthLabel!: Phaser.GameObjects.Text;
+  /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
+  private rebirthConfirmAt = -Infinity;
+  /** ブラウザが裏に回った時刻（戻ったときに放置の収入を出す） */
+  private hiddenAt: number | null = null;
+
+  constructor() {
+    super('Play');
+  }
+
+  create(): void {
+    // TODO(仕様未定): セーブを作るときに、シードの扱い（毎回変えるか、保存するか）を決める
+    this.rng = createRng(Date.now() >>> 0);
+    // 転生してきたときは、朝に持ち越したコインと永久強化を受け取る
+    const metaState = getMeta(this.registry);
+    this.meta = metaModifiers(metaCfg, metaState.levels);
+    this.coins = slotData.startCoins + takeCarry(this.registry);
+    this.levels = {};
+    // 起動したときに読んだセーブの、周の途中の状態（開発用の ?floor= があるときは使わない）
+    const params0 = new URLSearchParams(location.search);
+    const loaded = takeLoadedRun(this.registry);
+    const resume = loaded && !params0.get('floor') ? loaded : null;
+    if (resume) {
+      this.coins = resume.run.coins;
+      this.levels = { ...resume.run.levels };
+    }
+    this.modifiers = this.currentModifiers();
+    // シーンを始め直したときに前の周の状態が残らないよう、ここで戻す
+    this.auto = false;
+    this.spinning = false;
+    this.autoTimer = null;
+    this.stopTimers = [];
+    this.manualStop = false;
+    this.decided = [];
+    this.rebirthing = false;
+    this.rebirthConfirmAt = -Infinity;
+    this.midKills = 0;
+    this.bigKills = 0;
+    this.reels = [];
+    this.cellRects = [];
+    this.spinCount = 0;
+    this.bossIds = new Map();
+
+    const W = layout.gameWidth;
+    const H = layout.gameHeight;
+    const bg = this.add.image(W / 2, H / 2, 'bg');
+    bg.setScale(Math.max(W / bg.width, H / bg.height));
+    this.bg = bg;
+    this.machine = new SlotMachine(
+      { ...lotteryCfg, ceilingSpins: ceilingFor(metaCfg, lotteryCfg.ceilingSpins, this.meta) },
+      bonusDefs,
+      rareRoles,
+      { big: 'big', reg: 'reg' },
+    );
+    this.plan = null;
+    this.lastReplay = false;
+
+    this.createMachineAndReels();
+    this.createHud();
+    this.applyStage(this.machine.stage);
+    this.createButtons();
+
+    // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
+    const devFloor = Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 0);
+    const metaFloor = startFloorFor(metaState, this.meta, (f) => bossTypeForFloor(bossCfg, f) !== null);
+    const startFloor = resume ? resume.run.floor : Math.max(1, devFloor || metaFloor);
+    this.runMaxFloor = resume ? resume.run.runMaxFloor : startFloor;
+    this.runStartFloor = resume ? resume.run.runStartFloor : startFloor;
+    if (resume) {
+      this.midKills = resume.run.midKills;
+      this.bigKills = resume.run.bigKills;
+    }
+    // 開発・確認用：?flag=big / ?flag=reg で、ボーナスが当たって告知された状態から始める
+    const params = new URLSearchParams(location.search);
+    const flag = params.get('flag');
+    // 開発・確認用：?fx=thunder,cutin（回すたびに順に演出）、?wall=1（防壁を積んだ状態で始める）
+    this.forcedEffects = (params.get('fx') ?? '').split(',').filter((x) => x);
+    if (flag === 'big' || flag === 'reg') {
+      this.machine.carried = flag;
+      this.machine.noticed = true;
+      this.setLamp(true);
+    }
+    this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
+    this.battle.setModifiers(this.modifiers);
+    if (resume?.run.farming) this.battle.resumeFarming();
+    if (resume?.run.farming) this.battle.resumeFarming();
+    if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
+    this.battleView = new BattleView(this, {
+      displayHeight: (side, kind) =>
+        kind === 'wall'
+          ? layout.battleView.wallDisplayHeight
+          : (side === 'ally'
+          ? unitById.get(kind)?.displayHeight
+          : (enemyById.get(kind)?.displayHeight ?? bossById.get(kind)?.displayHeight)) ?? 80,
+      tierScaleStep: layout.battleView.tierScaleStep,
+      fontFamily: FONT,
+      reelSymbols: symbols.map((x) => x.id),
+      bossBarWidth: layout.battleView.bossBarWidth,
+      bossReelSize: layout.battleView.bossReelSize,
+      wallBarWidth: layout.battleView.wallBarWidth,
+    });
+
+    const dl = layout.dialogue;
+    this.dialogue = new DialogueBox(this, {
+      ...dl,
+      ...dialogueData.box,
+      fontFamily: FONT,
+      depth: HUD_DEPTH + 30,
+      speakers: dialogueData.speakers,
+    });
+    this.book = getBook(this.registry);
+    this.createRetryButton();
+    this.createRebirthButton();
+
+    this.upgradePanel = new UpgradePanel(
+      this,
+      upgradeDefs,
+      layout.upgradePanel,
+      FONT,
+      HUD_DEPTH + 20,
+      (def) => this.buyUpgrade(def),
+      () => this.upgradePanel.setOpen(false),
+    );
+
+    // シーンを始め直しても、毎フレームの処理が二重にならないよう、終わるときに外す
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.tick, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this));
+
+    this.say(metaState.rebirths > 0 ? 'rebirthStart' : 'start');
+    this.setupSaving();
+    // 前に閉じてから今までの、放置の収入
+    // 開発・確認用：?away=3600 で、その秒数だけ離れていたことにする
+    const away = Number(params.get('away'));
+    const awayMs = (resume ? Date.now() - resume.savedAt : 0) + (away > 0 ? away * 1000 : 0);
+    if (awayMs > 0) this.time.delayedCall(idleCfg.startBannerDelayMs, () => this.grantIdle(awayMs));
+  }
+
+  // ---------- 保存と放置 ----------
+
+  /** 周の途中の状態（セーブ用） */
+  private runSave(): RunSave {
+    const b = this.battle;
+    return {
+      floor: b.floor,
+      farming: b.farming,
+      coins: this.coins,
+      levels: { ...this.levels },
+      runMaxFloor: this.runMaxFloor,
+      runStartFloor: this.runStartFloor,
+      midKills: this.midKills,
+      bigKills: this.bigKills,
+    };
+  }
+
+  private save(): void {
+    // 転生に向かっている間は、零時質店のほうで保存する
+    if (this.rebirthing) return;
+    void persist(this.registry, this.runSave());
+  }
+
+  /** 決まった間隔と、ブラウザが裏に回ったとき・閉じるときに保存する */
+  private setupSaving(): void {
+    this.hiddenAt = null;
+    this.time.addEvent({ delay: idleCfg.autosaveMs, loop: true, callback: () => this.save() });
+    const onHidden = () => {
+      this.hiddenAt = Date.now();
+      this.save();
+    };
+    const onVisible = () => {
+      if (this.hiddenAt === null) return;
+      const away = Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      this.grantIdle(away);
+    };
+    const onPageHide = () => this.save();
+    this.game.events.on(Phaser.Core.Events.HIDDEN, onHidden);
+    this.game.events.on(Phaser.Core.Events.VISIBLE, onVisible);
+    window.addEventListener('pagehide', onPageHide);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off(Phaser.Core.Events.HIDDEN, onHidden);
+      this.game.events.off(Phaser.Core.Events.VISIBLE, onVisible);
+      window.removeEventListener('pagehide', onPageHide);
+    });
+  }
+
+  /** 離れていた時間ぶんの放置の収入（最後にクリアした階層を周回したものとして計算） */
+  private grantIdle(awayMs: number): void {
+    const b = this.battle;
+    const perFloor = expectedCoinsPerFloor(battleData as BattleConfig, enemies, idleFloor(b.floor, b.farming));
+    const r = idleIncome(idleCfg, perFloor, awayMs, this.meta.idleHoursBonus);
+    if (r.coins <= 0) return;
+    this.coins += r.coins;
+    const h = Math.floor(r.seconds / 3600);
+    const m = Math.floor((r.seconds % 3600) / 60);
+    const time = h > 0 ? `${h}時間${m}分` : `${m}分`;
+    this.showBanner(`留守のあいだの稼ぎ\n+${r.coins} コイン（${time}）`, '#f5c96a');
+    if (this.book.hasUnseen('idleReturnFirst')) this.say('idleReturnFirst');
+    else this.say('idleReturn');
+    if (r.capped) this.say('idleCapped');
+    this.save();
+  }
+
+  private tick(_t: number, dt: number): void {
+    // タブの切り替え直後などに、一度に大きく進みすぎないようにする
+    const step = Math.min(dt, 100);
+    for (const r of this.reels) r.update(step);
+    // 転生に向かっている間は、戦場を止める
+    const events = this.rebirthing ? [] : this.battle.step(step);
+    this.handleBattleEvents(events);
+    this.battleView.sync(this.battle.fighters, step);
+    this.battleView.playEvents(events);
+    this.updateHud();
+    this.upgradePanel.refresh(this.levels, this.coins);
+    this.dialogue.update(step);
+    if (this.book.hasUnseen('canUpgrade') && upgradeDefs.some((d) => canBuy(d, this.levels, this.coins))) {
+      this.say('canUpgrade');
+    }
+    const b = this.battle;
+    if (b.state === 'fighting' && b.baseHp < b.maxBaseHp * 0.25) this.say('baseLow');
+  }
+
+  /** その周のコインの強化と、永久強化を合わせた効果 */
+  private currentModifiers(): Modifiers {
+    return combineModifiers(computeModifiers(upgradeDefs, this.levels), this.meta, units.map((u) => u.id));
+  }
+
+  /** きっかけに合う台詞を出す（チュートリアルは一度だけ） */
+  private say(trigger: string): void {
+    this.dialogue.push(this.book.take(trigger));
+  }
+
+  // ---------- スロット ----------
+
+  private createMachineAndReels(): void {
+    const m = layout.machine;
+    const machine = this.add.image(m.x, m.y, 'machine').setOrigin(0.5, 0).setScale(m.scale);
+    const toX = (px: number) => m.x + (px - machine.width / 2) * m.scale;
+    const toY = (py: number) => m.y + py * m.scale;
+
+    const rows = m.cellsY.map(([t, b]) => ({ top: toY(t), bottom: toY(b) }));
+    const stops = randomStops(config.reels, this.rng);
+
+    m.cellsX.forEach(([l, r], reelIndex) => {
+      const left = toX(l);
+      const right = toX(r);
+      const cellW = right - left;
+      const cellH = rows[0].bottom - rows[0].top;
+      const size = Math.min(cellW, cellH) * m.symbolFill;
+      const reel = new ReelView(
+        this,
+        config.reels[reelIndex],
+        { left, right, rows, symbolSize: size },
+        slotData.timing,
+        stops[reelIndex],
+      );
+      this.reels.push(reel);
+      this.cellRects.push(rows.map((row) => new Phaser.Geom.Rectangle(left, row.top, cellW, row.bottom - row.top)));
+
+      // 列をタップするとそのリールを止める（目押し）
+      const zone = this.add
+        .zone(left, rows[0].top, cellW, rows[2].bottom - rows[0].top)
+        .setOrigin(0, 0)
+        .setInteractive();
+      zone.on('pointerdown', () => {
+        if (!reel.isSpinning) return;
+        this.manualStop = true;
+        this.stopReel(reelIndex, reel.pressIndex, 'slip');
+      });
+    });
+
+    // レバー（スロット台の左側）をタップしても回せる
+    const lever = this.add
+      .zone(toX(20), toY(260), 120 * m.scale, 400 * m.scale)
+      .setOrigin(0, 0)
+      .setInteractive();
+    lever.on('pointerdown', () => this.onSpinButton());
+  }
+
+  private createButtons(): void {
+    const b = layout.buttons;
+    const make = (x: number, color: number, onTap: () => void, width = b.width) => {
+      const bg = this.add.rectangle(x, b.y, width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
+      const text = this.add
+        .text(x, b.y, '', { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+        .setOrigin(0.5)
+        .setDepth(HUD_DEPTH + 1);
+      bg.setInteractive({ useHandCursor: true });
+      bg.on('pointerdown', onTap);
+      return { bg, text };
+    };
+    const auto = make(b.autoX, 0x2b2620, () => this.toggleAuto());
+    this.autoBg = auto.bg;
+    this.autoLabel = auto.text;
+    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
+    const up = make(
+      b.upgradeX,
+      0x3a2f24,
+      () => {
+        this.upgradePanel.setOpen(!this.upgradePanel.isOpen);
+        if (this.upgradePanel.isOpen) this.say('upgradeOpened');
+      },
+      b.upgradeWidth,
+    );
+    up.text.setText('強化');
+    this.refreshButtons();
+  }
+
+  private refreshButtons(): void {
+    this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
+    this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
+    this.spinLabel.setText(this.spinning ? 'ストップ' : 'スピン');
+  }
+
+  private toggleAuto(): void {
+    this.auto = !this.auto;
+    if (this.auto && !this.spinning) this.spin();
+    if (this.auto && this.spinning) this.scheduleAutoStops();
+    if (!this.auto) {
+      this.autoTimer?.remove();
+      this.autoTimer = null;
+      // 回転中にオートを切ったら、残りのリールは手で止める
+      this.clearStopTimers();
+    }
+    this.refreshButtons();
+  }
+
+  /** 止まっていれば回す。回っていれば、左から順に1本止める */
+  private onSpinButton(): void {
+    if (!this.spinning) {
+      this.spin(true);
+      return;
+    }
+    const next = this.reels.findIndex((r, i) => r.isSpinning && this.decided[i] === null);
+    if (next < 0) return;
+    this.manualStop = true;
+    this.stopReel(next, this.reels[next].pressIndex, 'slip');
+  }
+
+  /** manual：手で回した（釜が張りきって、演出が起きやすい） */
+  private spin(manual = false): void {
+    if (this.spinning || this.reels.some((r) => !r.isIdle)) return;
+    this.autoTimer?.remove();
+    this.autoTimer = null;
+    this.spinning = true;
+    this.spinCount++;
+    this.manualStop = false;
+    this.decided = this.reels.map(() => null);
+    this.plan = this.machine.beginSpin(this.rng);
+    this.handleMachineEvents(this.plan.events);
+    if (this.plan.small && rareRoles.has(this.plan.small)) this.say('firstRare');
+    // 演出は、出目ではなく内部抽選の結果から選ぶ（レバーを叩いた瞬間に出る）
+    const situation = situationOf(this.plan, this.machine.inBonus, rareRoles);
+    const forced = this.forcedEffects.shift();
+    const effect = forced
+      ? (presentationCfg.effects.find((e) => e.id === forced) ?? null)
+      : pickEffect(presentationCfg, situation, manual, this.rng);
+    if (effect) this.playEffect(effect);
+    this.say('firstSpin');
+    let stopped = 0;
+    for (const reel of this.reels) {
+      reel.start(() => {
+        stopped++;
+        if (stopped === this.reels.length) this.onAllStopped();
+      });
+    }
+    if (this.auto) this.scheduleAutoStops();
+    this.refreshButtons();
+  }
+
+  /** オートのときは、決まった間隔で左から順にランダムな位置で止める */
+  private scheduleAutoStops(): void {
+    this.clearStopTimers();
+    const t = slotData.timing;
+    const presses = randomStops(config.reels, this.rng);
+    this.reels.forEach((reel, i) => {
+      this.stopTimers.push(
+        this.time.delayedCall((t.firstAutoStopMs + i * t.autoStopGapMs) * this.modifiers.autoTimeMult, () => {
+          if (!reel.isSpinning || this.decided[i] !== null) return;
+          this.stopReel(i, this.autoPress(i) ?? presses[i], 'travel');
+        }),
+      );
+    });
+  }
+
+  /** オートの押す位置。告知の後だけ、当たっているボーナスの図柄を狙う（それ以外は適当打ち） */
+  private autoPress(reel: number): number | null {
+    const target = this.plan?.target;
+    const role = target ? roleById.get(target) : undefined;
+    if (!role?.bonus || !this.machine.noticed) return null;
+    return aimPress(config, reel, role.symbol);
+  }
+
+  /** 押した位置から、リール制御で止める図柄を決めて止める */
+  private stopReel(reel: number, press: number, how: 'slip' | 'travel'): void {
+    const stop = chooseStop(config, { stops: this.decided, reel, press, target: this.plan?.target ?? null });
+    this.decided[reel] = stop;
+    this.reels[reel].requestStop(stop, how);
+  }
+
+  private clearStopTimers(): void {
+    for (const timer of this.stopTimers) timer.remove();
+    this.stopTimers = [];
+  }
+
+  private onAllStopped(): void {
+    this.clearStopTimers();
+    this.spinning = false;
+    const grid = gridFromStops(
+      config.reels,
+      this.reels.map((r) => r.stop),
+    );
+    const bonusGame = this.machine.bonusGame;
+    const result = evaluate(grid, config, symbols);
+    this.applyResult(result, bonusGame ? bonusDefs[bonusGame.type] : null);
+    this.handleMachineEvents(this.machine.endSpin(this.rng, result.bonus));
+    this.lastReplay = result.replay;
+    this.refreshButtons();
+    if (this.auto) {
+      // 再始動（リプレイ）が揃ったら、すぐ次を回す
+      const wait = result.replay ? slotData.timing.replaySpinIntervalMs : slotData.timing.autoSpinIntervalMs * this.modifiers.autoTimeMult;
+      this.autoTimer = this.time.delayedCall(wait, () => {
+        if (this.auto) this.spin();
+      });
+    }
+  }
+
+  /** bonus：ボーナス中ならその設定（コインの倍率と、兵の格上げ） */
+  private applyResult(result: SpinResult, bonus: BonusDef | null): void {
+    const coins = result.coins * (bonus?.coinMult ?? 1);
+    this.coins += coins;
+
+    // 揃った線の窓を光らせる
+    for (const win of result.lineWins) {
+      if (win.line >= 0) {
+        config.paylines[win.line].forEach((row, reel) => this.flashCell(this.cellRects[reel][row]));
+      } else {
+        // 左リールだけで成立する役（歯車）は、左リールのその図柄を光らせる
+        result.grid[0].forEach((id, row) => {
+          if (id === win.symbol) this.flashCell(this.cellRects[0][row]);
+        });
+      }
+    }
+
+    const deployed: string[] = [];
+    let full = false;
+    for (const sp of result.spawns) {
+      const s = { ...sp, tier: Math.min(3, sp.tier + (bonus?.tierBonus ?? 0)) };
+      if (this.battle.spawnUnit(s.unit, s.tier)) {
+        const tier = unitData.tierNames[s.tier] ?? '';
+        deployed.push(`${unitById.get(s.unit)?.name ?? s.unit}${tier ? `（${tier}）` : ''}`);
+      } else {
+        full = true;
+      }
+    }
+
+    const lines: string[] = [];
+    const roleNames = result.lineWins.filter((w) => !roleById.get(w.role)?.bonus).map((w) => roleById.get(w.role)?.name ?? w.role);
+    if (roleNames.length > 0) lines.push(`【${[...new Set(roleNames)].join('・')}】`);
+    if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
+    if (full) lines.push('ユニットが満員で出撃できない');
+    if (coins > 0) lines.push(`+${coins} コイン`);
+    // 中段のガラクタが溜まると、ハズレが防壁を積む
+    if (result.junk > 0) {
+      this.battle.addJunk(result.junk);
+      lines.push(`ガラクタ ${this.battle.junk}/${battleData.junkWall.junkPerWall}`);
+    }
+    this.resultText.setText(lines.join('\n'));
+
+    // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
+    const deployRow = result.grid.map((col) => col[config.deployRow]);
+    const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
+    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) this.say('firstJam');
+
+    if (result.spawns.length > 0) this.say('firstSpawn');
+    if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
+    if (result.spawns.some((x) => x.tier >= 3)) this.say('firstTriple');
+    if (result.junk > 0) this.say('firstJunk');
+    if (this.spinCount >= 3 && !this.auto) this.say('autoHint');
+  }
+
+  private flashCell(rect: Phaser.Geom.Rectangle): void {
+    const g = this.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height).setStrokeStyle(5, 0xffd34d).setDepth(HUD_DEPTH);
+    this.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: 900, repeat: 1, onComplete: () => g.destroy() });
+  }
+
+  // ---------- めぐり釜の状態（告知・ステージ・ボーナス） ----------
+
+  private handleMachineEvents(events: readonly MachineEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'stage':
+          this.applyStage(e.stage);
+          break;
+        case 'preludeStart':
+          this.say('preludeStart');
+          break;
+        case 'preludeFail':
+          this.say('preludeFail');
+          break;
+        case 'notice':
+          this.setLamp(true);
+          if (e.ceiling) {
+            this.showBanner('安全弁 作動！\nボーナス確定', '#ffb070');
+            this.say('ceiling');
+          } else {
+            this.showBanner('釜が鳴った！\nボーナス確定', '#ffd34d');
+          }
+          this.say('notice');
+          break;
+        case 'bonusStart':
+          this.setLamp(false);
+          this.showBanner(e.bonus === 'big' ? '七の刻' : '蒸気噴出', e.bonus === 'big' ? '#ffd34d' : '#9fe8e0');
+          this.say(e.bonus === 'big' ? 'bigStart' : 'regStart');
+          break;
+        case 'bonusEnd':
+          this.showBanner(`${e.bonus === 'big' ? '七の刻' : '蒸気噴出'} 終了`, '#f0d9a8');
+          this.say('bonusEnd');
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** 演出を見せて、戦場に事件を起こす */
+  private playEffect(effect: EffectDef): void {
+    this.showBanner(effect.banner, effect.color);
+    if (effect.image) this.playCutin(`fx_${effect.image}`);
+    const ev = effect.event;
+    switch (ev.type) {
+      case 'strike':
+        this.battle.strikeEnemies(ev.fraction, ev.bossFraction);
+        break;
+      case 'reinforcement':
+        this.battle.spawnReinforcement(ev.unit, ev.tier);
+        break;
+      case 'enemyReinforce':
+        this.battle.reinforceEnemies(ev.count);
+        break;
+      case 'heal':
+        this.battle.heal(ev.allyFraction, ev.baseFraction);
+        break;
+      default:
+        break;
+    }
+    this.say(`effect_${effect.id}`);
+  }
+
+  /** カットイン：横長の絵が右から入って、左へ抜ける */
+  private playCutin(key: string): void {
+    if (!this.textures.exists(key)) return;
+    const c = layout.cutin;
+    const img = this.add.image(layout.gameWidth * 1.5, c.y, key).setDepth(HUD_DEPTH + 8).setAlpha(c.alpha);
+    img.setScale(c.width / img.width);
+    this.tweens.chain({
+      targets: img,
+      tweens: [
+        { x: layout.gameWidth / 2, duration: c.durationMs * 0.25, ease: 'Cubic.easeOut' },
+        { x: layout.gameWidth / 2 - 20, duration: c.durationMs * 0.5 },
+        { x: -layout.gameWidth / 2, alpha: 0, duration: c.durationMs * 0.25, ease: 'Cubic.easeIn' },
+      ],
+      onComplete: () => img.destroy(),
+    });
+  }
+
+  /** ステージを変える。背景の絵がまだ無いステージは、今の背景に色をかけて代わりにする */
+  private applyStage(stage: string): void {
+    const def = stageDefs[stage];
+    if (!def) return;
+    const key = def.image ? `stage_${stage}` : 'bg';
+    if (this.bg.texture.key !== key && this.textures.exists(key)) {
+      this.bg.setTexture(key);
+      // 絵ごとに大きさが違うので、画面いっぱいに合わせ直す
+      const W = layout.gameWidth;
+      const H = layout.gameHeight;
+      this.bg.setScale(Math.max(W / this.bg.width, H / this.bg.height));
+    }
+    if (def.image) this.bg.clearTint();
+    else this.bg.setTint(Number(def.tint));
+  }
+
+  private setLamp(on: boolean): void {
+    this.tweens.killTweensOf(this.noticeLamp);
+    this.noticeLamp.setVisible(on).setAlpha(1);
+    if (on) this.tweens.add({ targets: this.noticeLamp, alpha: 0.35, duration: 420, yoyo: true, repeat: -1 });
+  }
+
+  // ---------- 強化 ----------
+
+  private buyUpgrade(def: UpgradeDef): void {
+    const r = buy(def, this.levels, this.coins);
+    if (!r) return;
+    this.levels = r.levels;
+    this.coins = r.coins;
+    this.modifiers = this.currentModifiers();
+    this.battle.setModifiers(this.modifiers);
+    this.say('firstUpgrade');
+  }
+
+  // ---------- 戦闘 ----------
+
+  private handleBattleEvents(events: readonly BattleEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'spawn':
+          if (e.fighter.side === 'enemy') {
+            this.say('firstEnemy');
+            if (e.fighter.kind === 'raider') this.say('firstRaider');
+          }
+          break;
+        case 'death': {
+          if (e.side !== 'enemy') break;
+          this.coins += e.coins;
+          if (e.coins > 0) this.say('firstCoin');
+          const bossType = this.bossIds.get(e.id);
+          if (bossType) {
+            this.bossIds.delete(e.id);
+            if (bossType === 'big') this.bigKills++;
+            else this.midKills++;
+            this.showBanner(bossType === 'big' ? '番人 撃破！' : '定刻列車 撃破！', '#f5c96a');
+            this.say(bossType === 'big' ? 'bigBossDefeat' : 'midBossDefeat');
+          }
+          break;
+        }
+        case 'baseHit':
+          this.cameras.main.shake(80, 0.004);
+          this.say('firstBaseHit');
+          break;
+        case 'floorStart': {
+          this.runMaxFloor = Math.max(this.runMaxFloor, e.floor);
+          if (canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor)) this.say('canRebirth');
+          const type = bossTypeForFloor(bossCfg, e.floor);
+          const farm = this.battle.farming ? '（周回）' : '';
+          this.showBanner(type ? `階層 ${e.floor}\n${type === 'big' ? '大ボス' : '中ボス'}` : `階層 ${e.floor}${farm}`, type ? '#ff9a7a' : '#f0d9a8');
+          if (type === 'mid') this.say('midBossStart');
+          if (type === 'big') this.say('bigBossStart');
+          break;
+        }
+        case 'floorClear':
+          this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
+          if (e.floor === 1) this.say('floorClear1');
+          break;
+        case 'wallBuilt':
+          this.say(e.repaired ? 'wallRepaired' : 'firstWall');
+          break;
+        case 'bossSpawn':
+          this.bossIds.set(e.id, e.bossType);
+          if (e.bossType === 'mid') this.say('midBossFirst');
+          break;
+        case 'bossSpecial':
+          if (this.bossIds.get(e.id) === 'mid') this.say('bossSpecial');
+          break;
+        case 'defeat':
+          this.battleView.clear();
+          this.bossIds.clear();
+          if (e.bossFailed) {
+            this.showBanner(`ボスに敗北\n1つ前の階層で稼ぎ直す`, '#ff7a5c');
+            this.say('bossFailed');
+            this.say('bossFailedFirst');
+          } else {
+            // 拠点が壊れたら、塔が一日を巻き戻す（転生）
+            this.showBanner(`拠点が破壊された`, '#ff7a5c');
+            this.say('rebirthDefeat');
+            this.beginRebirth(false);
+          }
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  private showBanner(text: string, color: string): void {
+    const h = layout.hud;
+    this.tweens.killTweensOf(this.bannerText);
+    this.bannerText.setText(text).setColor(color).setAlpha(0).setScale(0.8);
+    this.tweens.add({
+      targets: this.bannerText,
+      alpha: 1,
+      scale: 1,
+      duration: 250,
+      yoyo: true,
+      hold: 1000,
+      ease: 'Back.easeOut',
+    });
+    this.bannerText.y = h.bannerY;
+  }
+
+  // ---------- HUD ----------
+
+  /** ボスに負けて周回しているときだけ出る「ボスに再挑戦」ボタン */
+  private createRetryButton(): void {
+    const r = layout.retryButton;
+    const bg = this.add
+      .rectangle(0, 0, r.width, r.height, 0x6a1f14, 0.95)
+      .setStrokeStyle(3, 0xffb070)
+      .setInteractive({ useHandCursor: true });
+    const text = this.add
+      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: '28px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+      .setOrigin(0.5);
+    bg.on('pointerdown', () => {
+      if (this.battle.retryBoss()) this.battleView.clear();
+    });
+    this.retryButton = this.add.container(r.x, r.y, [bg, text]).setDepth(HUD_DEPTH + 5).setVisible(false);
+  }
+
+  /** 自分から転生するボタン（決まった階層に届いたら出る）。2回押すと転生する */
+  private createRebirthButton(): void {
+    const r = layout.rebirthButton;
+    const bg = this.add
+      .rectangle(0, 0, r.width, r.height, 0x3a2550, 0.95)
+      .setStrokeStyle(3, 0xc9a8e8)
+      .setInteractive({ useHandCursor: true });
+    this.rebirthLabel = this.add
+      .text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${r.fontSize}px`,
+        color: '#fff2d0',
+        stroke: '#000',
+        strokeThickness: 4,
+        align: 'center',
+      })
+      .setOrigin(0.5);
+    bg.on('pointerdown', () => {
+      if (this.rebirthing) return;
+      if (this.time.now - this.rebirthConfirmAt <= r.confirmMs) {
+        this.beginRebirth(true);
+      } else {
+        this.rebirthConfirmAt = this.time.now;
+      }
+    });
+    this.rebirthButton = this.add.container(r.x, r.y, [bg, this.rebirthLabel]).setDepth(HUD_DEPTH + 5).setVisible(false);
+  }
+
+  private runSummary(manual: boolean): RunSummary {
+    return { maxFloor: this.runMaxFloor, midBosses: this.midKills, bigBosses: this.bigKills, coins: this.coins, manual };
+  }
+
+  /** 転生：時計の針を逆に回して、零時質店へ */
+  private beginRebirth(manual: boolean): void {
+    if (this.rebirthing) return;
+    this.rebirthing = true;
+    const run = this.runSummary(manual);
+    // 回転とオートを止める
+    this.auto = false;
+    this.autoTimer?.remove();
+    this.autoTimer = null;
+    this.clearStopTimers();
+    this.refreshButtons();
+    this.upgradePanel.setOpen(false);
+
+    const rw = layout.rewind;
+    const W = layout.gameWidth;
+    const H = layout.gameHeight;
+    const depth = HUD_DEPTH + 40;
+    this.time.delayedCall(manual ? 0 : rw.delayMs, () => {
+      const shade = this.add.rectangle(0, 0, W, H, 0x000000, 1).setOrigin(0, 0).setAlpha(0).setDepth(depth);
+      const face = this.add.graphics().setDepth(depth + 1).setAlpha(0);
+      const R = rw.clockRadius;
+      face.lineStyle(6, 0xd9a441, 1).strokeCircle(W / 2, H / 2, R);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        face.lineBetween(W / 2 + Math.sin(a) * (R - 18), H / 2 - Math.cos(a) * (R - 18), W / 2 + Math.sin(a) * (R - 4), H / 2 - Math.cos(a) * (R - 4));
+      }
+      const hand = this.add.rectangle(W / 2, H / 2, 8, R - 24, 0xd9a441).setOrigin(0.5, 1).setDepth(depth + 2).setAlpha(0);
+      const hourHand = this.add.rectangle(W / 2, H / 2, 10, R * 0.55, 0xd9a441).setOrigin(0.5, 1).setDepth(depth + 2).setAlpha(0);
+      this.tweens.add({ targets: [shade], alpha: 0.9, duration: rw.fadeMs });
+      this.tweens.add({ targets: [face, hand, hourHand], alpha: 1, duration: rw.fadeMs });
+      // 針が逆に回り、零時で止まる
+      hand.rotation = Math.PI * 1.3;
+      hourHand.rotation = Math.PI * 0.6;
+      this.tweens.add({ targets: hand, rotation: -Math.PI * 6, duration: rw.spinMs, ease: 'Cubic.easeOut', delay: rw.fadeMs / 2 });
+      this.tweens.add({
+        targets: hourHand,
+        rotation: -Math.PI * 2,
+        duration: rw.spinMs,
+        ease: 'Cubic.easeOut',
+        delay: rw.fadeMs / 2,
+        onComplete: () => {
+          this.cameras.main.fadeOut(400, 0, 0, 0);
+          this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start('Rebirth', { run }));
+        },
+      });
+    });
+  }
+
+  private createHud(): void {
+    const h = layout.hud;
+    const W = layout.gameWidth;
+    const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
+    this.coinText = this.add.text(h.margin, h.rowY, '', style).setDepth(HUD_DEPTH);
+    this.floorText = this.add
+      .text(W - h.margin, h.rowY, '', { ...style, color: '#f0d9a8' })
+      .setOrigin(1, 0)
+      .setDepth(HUD_DEPTH);
+
+    // 拠点の体力
+    this.add
+      .rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
+      .setOrigin(0, 0)
+      .setStrokeStyle(2, 0xd9a441)
+      .setDepth(HUD_DEPTH);
+    this.baseBar = this.add.rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
+    const small = { fontFamily: FONT, fontSize: '22px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 };
+    this.baseText = this.add
+      .text(h.margin + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
+      .setOrigin(0.5)
+      .setDepth(HUD_DEPTH);
+    this.unitText = this.add
+      .text(W - h.margin, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
+      .setOrigin(1, 0.5)
+      .setDepth(HUD_DEPTH);
+
+    // 釜の情報（ステージ名と回転数。ボーナス中は残り回転）
+    const si = layout.slotInfo;
+    this.slotInfoText = this.add
+      .text(si.x, si.y, '', { fontFamily: FONT, fontSize: `${si.fontSize}px`, color: '#f0d9a8', stroke: '#000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setDepth(HUD_DEPTH);
+    // 告知ランプ（圧力計が赤く光る）
+    const nl = layout.noticeLamp;
+    this.noticeLamp = this.add
+      .circle(nl.x, nl.y, nl.radius, Number(nl.color), 0.55)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(HUD_DEPTH - 1)
+      .setVisible(false);
+
+    this.resultText = this.add
+      .text(W / 2, h.resultY, '', {
+        fontFamily: FONT,
+        fontSize: `${h.resultFontSize}px`,
+        color: '#fff2d0',
+        stroke: '#000',
+        strokeThickness: 5,
+        align: 'center',
+        wordWrap: { width: W - 2 * h.margin, useAdvancedWrap: true },
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(HUD_DEPTH);
+
+    this.bannerText = this.add
+      .text(W / 2, h.bannerY, '', {
+        fontFamily: FONT,
+        fontSize: `${h.bannerFontSize}px`,
+        color: '#f0d9a8',
+        stroke: '#000',
+        strokeThickness: 8,
+        align: 'center',
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(HUD_DEPTH + 10);
+  }
+
+  private updateHud(): void {
+    const b = this.battle;
+    this.coinText.setText(`コイン ${this.coins}`);
+    this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
+    this.retryButton.setVisible(b.farming && !this.rebirthing);
+    const canRebirth = !this.rebirthing && canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor);
+    this.rebirthButton.setVisible(canRebirth);
+    if (canRebirth) {
+      const confirming = this.time.now - this.rebirthConfirmAt <= layout.rebirthButton.confirmMs;
+      const gems = gemsFor(metaCfg, this.runSummary(true)).total;
+      const label = confirming ? 'もう一度押すと\n転生' : `転生\n結晶 +${gems}`;
+      if (this.rebirthLabel.text !== label) this.rebirthLabel.setText(label);
+    }
+    this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
+    this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
+    this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
+    const m = this.machine;
+    const stageName = stageDefs[m.stage]?.name ?? '';
+    this.slotInfoText.setText(
+      m.bonusGame
+        ? `${stageName}　残り ${m.bonusGame.spinsLeft} 回転`
+        : `${stageName}　${m.gamesSinceBonus} 回転${this.lastReplay ? '　再始動' : ''}`,
+    );
+  }
+}

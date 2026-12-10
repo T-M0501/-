@@ -5,9 +5,16 @@ export default defineConfig({
   base: './',
   build: {
     chunkSizeWarningLimit: 2000,
+    // ROOTFALL（直下）とスロット企画（slot-defenders/）の2ページをビルドする
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        slotDefenders: 'slot-defenders/index.html',
+      },
+    },
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'slot-defenders/tests/**/*.test.ts'],
     environment: 'node',
   },
 });

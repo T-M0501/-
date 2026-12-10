@@ -1,0 +1,12 @@
+{
+  "upgrades": [
+    {"id": "lv_infantry", "kind": "unitLevel", "unit": "infantry", "name": "蒸気歩兵", "baseCost": 15, "costGrowth": 1.35, "maxLevel": 50, "valuePerLevel": 0.15, "icon": "unit_infantry"},
+    {"id": "lv_heavy_mech", "kind": "unitLevel", "unit": "heavy_mech", "name": "重装機兵", "baseCost": 20, "costGrowth": 1.35, "maxLevel": 50, "valuePerLevel": 0.15, "icon": "unit_heavy_mech"},
+    {"id": "lv_tesla", "kind": "unitLevel", "unit": "tesla", "name": "電撃技師", "baseCost": 20, "costGrowth": 1.35, "maxLevel": 50, "valuePerLevel": 0.15, "icon": "unit_tesla"},
+    {"id": "lv_drone", "kind": "unitLevel", "unit": "drone", "name": "偵察ドローン", "baseCost": 15, "costGrowth": 1.35, "maxLevel": 50, "valuePerLevel": 0.15, "icon": "unit_drone"},
+    {"id": "lv_spider_tank", "kind": "unitLevel", "unit": "spider_tank", "name": "多脚戦車", "baseCost": 25, "costGrowth": 1.35, "maxLevel": 50, "valuePerLevel": 0.15, "icon": "unit_spider_tank"},
+    {"id": "max_units", "kind": "maxUnits", "name": "最大ユニット数", "baseCost": 60, "costGrowth": 1.7, "maxLevel": 12, "valuePerLevel": 1, "icon": "sym_gun"},
+    {"id": "base_hp", "kind": "baseHp", "name": "拠点の装甲", "baseCost": 30, "costGrowth": 1.4, "maxLevel": 40, "valuePerLevel": 40, "icon": "machine"},
+    {"id": "auto_speed", "kind": "autoSpeed", "name": "オートの速さ", "baseCost": 50, "costGrowth": 1.6, "maxLevel": 8, "valuePerLevel": 0.9, "icon": "sym_gear"}
+  ]
+}
