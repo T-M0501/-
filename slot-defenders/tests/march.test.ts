@@ -134,4 +134,40 @@ describe('行軍', () => {
     m.rally(1);
     expect(m.rallyMs).toBe(cfg.skills!.rally.durationMs);
   });
+
+  it('その種類のユニットがいなければ技は出ない。撃たれた敵は起きて向かってくる', () => {
+    const m = make(6);
+    run(m, 1000);
+    expect(m.canCast('drone')).toBe(false);
+    expect(m.castSkill('drone', 1)).toBe(0);
+    m.summon('drone', 1);
+    expect(m.canCast('drone')).toBe(true);
+    run(m, 1500); // 少し前へ出る
+    const hit = m.castSkill('drone', 1);
+    expect(hit).toBeGreaterThan(0);
+    // 撃たれた敵は待たずに前へ（釜の方へ）来る
+    const before = Math.min(...m.fighters.filter((f) => f.side === 'enemy').map((f) => m.pos(f)));
+    run(m, 2000);
+    const after = Math.min(...m.fighters.filter((f) => f.side === 'enemy').map((f) => m.pos(f)));
+    expect(after).toBeLessThan(before);
+  });
+
+  it('同じ種類が多くても、技の威力は合計ではなく少しずつしか増えない', () => {
+    const one = make(7);
+    one.summon('heavy_mech', 1);
+    const many = make(7);
+    for (let i = 0; i < 5; i++) many.summon('heavy_mech', 1);
+    const dmg = (m: March) => {
+      run(m, 1);
+      const ev: BattleEvent[] = [];
+      m.castSkill('heavy_mech', 1);
+      ev.push(...m.step(1));
+      const s = ev.find((e) => e.type === 'skill');
+      return s && s.type === 'skill' ? s.hits[0]?.damage ?? 0 : 0;
+    };
+    const d1 = dmg(one);
+    const d5 = dmg(many);
+    expect(d1).toBeGreaterThan(0);
+    expect(d5 / d1).toBeCloseTo(1 + cfg.skills!.casterStack! * 4, 5);
+  });
 });

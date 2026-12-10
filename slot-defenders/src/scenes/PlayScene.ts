@@ -895,13 +895,18 @@ export class PlayScene extends Phaser.Scene {
     let orb = orbStart;
     const sk = marchCfg.skills!;
     const power = this.modifiers.skillMult;
-    const casts: { unit: string; lines: number; mult: number }[] = result.summons.map((x) => ({ unit: x.unit, lines: x.lines, mult: 1 }));
+    let absent = 0;
+    const casts: { unit: string; lines: number; mult: number }[] = [];
+    for (const x of result.summons) {
+      if (this.battle.canCast(x.unit)) casts.push({ unit: x.unit, lines: x.lines, mult: 1 });
+      else absent++;
+    }
     if (result.jackpot) {
       // 大当たり：全種類の技を jackpotMult 倍で
       for (const u of units) {
         const c = casts.find((x) => x.unit === u.id);
         if (c) c.mult = sk.jackpotMult;
-        else casts.push({ unit: u.id, lines: 1, mult: sk.jackpotMult });
+        else if (this.battle.canCast(u.id)) casts.push({ unit: u.id, lines: 1, mult: sk.jackpotMult });
       }
     }
     const names: string[] = [];
@@ -927,7 +932,8 @@ export class PlayScene extends Phaser.Scene {
     const lines: string[] = [];
     if (names.length > 0) lines.push('技：' + names.join('・'));
     if (result.wildLines > 0 || result.jackpot) lines.push('全軍の攻撃が上がった');
-    if (casts.length === 0) lines.push('揃わず');
+    if (absent > 0) lines.push('揃ったが、そのユニットがいない');
+    else if (casts.length === 0) lines.push('揃わず');
     if (coins > 0) lines.push(`金貨 +${coins}`);
     this.applyJunkAndJam(result, lines);
     this.resultText.setText(lines.join('　'));

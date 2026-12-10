@@ -266,15 +266,17 @@ export class March {
     if (!sk || !def?.skill || this.state !== 'marching') return 0;
     const skill = def.skill;
     const casters = this.fighters.filter((f) => f.side === 'ally' && f.kind === kind && f.hp > 0);
-    const baseAtk =
-      casters.length > 0 ? casters.reduce((n, f) => n + this.atkOf(f), 0) : def.atk * (this.unitMult[kind] ?? 1) * sk.absentMult;
+    if (casters.length === 0 && sk.absentMult <= 0) return 0; // その種類がいなければ撃てない
+    const sum = casters.reduce((n, f) => n + this.atkOf(f), 0);
+    const stacked = sk.casterStack === undefined ? sum : (sum / Math.max(1, casters.length)) * (1 + sk.casterStack * (casters.length - 1));
+    const baseAtk = casters.length > 0 ? stacked : def.atk * (this.unitMult[kind] ?? 1) * sk.absentMult;
     const dmg = baseAtk * skill.mult * (1 + sk.linesBonus * Math.max(0, lines - 1)) * power;
     // 前線に近い敵から
     const origin = this.front;
     const foes = this.fighters.filter((f) => f.side === 'enemy' && f.hp > 0);
     foes.sort((a, b) => Math.abs(this.pos(a) - origin) - Math.abs(this.pos(b) - origin));
     let targets: Fighter[];
-    if (skill.type === 'all') targets = foes.filter((f) => Math.abs(this.pos(f) - origin) < this.cfg.enemies.spawnAheadPx);
+    if (skill.type === 'all') targets = foes.filter((f) => Math.abs(this.pos(f) - origin) < (sk.allRangePx ?? this.cfg.enemies.spawnAheadPx));
     else if (skill.type === 'area') {
       const c = foes[0];
       const r = skill.radius ?? 100;
@@ -282,6 +284,7 @@ export class March {
     } else targets = foes.slice(0, Math.max(1, skill.targets ?? 1));
     const hits = targets.map((f) => {
       f.hp -= dmg;
+      if (!f.boss) this.wake(f); // 撃たれた敵は起きる
       if (skill.knock && !f.boss) f.y -= skill.knock;
       return { id: f.id, x: f.x, y: f.y, damage: dmg };
     });
@@ -289,6 +292,12 @@ export class March {
     const from = casters.length > 0 ? casters.map((f) => ({ id: f.id, x: f.x, y: f.y })) : [{ id: 0, x: mid, y: this.yOf(this.relayPos) }];
     this.pending.push({ type: 'skill', kind, name: skill.name, from, hits, skillType: skill.type, radius: skill.radius ?? 0 });
     return hits.length;
+  }
+
+  /** その種類の技を今撃てるか（戦場にいる、または不在でも撃てる設定） */
+  canCast(kind: string): boolean {
+    if ((this.cfg.skills?.absentMult ?? 0) > 0) return true;
+    return this.fighters.some((f) => f.side === 'ally' && f.kind === kind && f.hp > 0);
   }
 
   /** 7の線：味方全員の攻撃を上げ、体力を少し戻す */

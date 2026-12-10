@@ -2,7 +2,7 @@
   "_note": "行軍（docs/march-spec.md）。位置は px（1m = pxPerMeter px）。前方が＋。敵の強さは100mごとに growth ずつ掛け算で上がる",
   "pxPerMeter": 10,
   "field": { "laneLeft": 250, "laneRight": 470, "baseY": 650 },
-  "relay": { "hp": 200, "gapPx": 220, "autoGapPx": 900, "repairPerJunk": 0.04, "moveCost": { "base": 25, "growthPer100m": 0.2 } },
+  "relay": { "hp": 200, "gapPx": 480, "autoGapPx": 1300, "repairPerJunk": 0.04, "moveCost": { "base": 25, "growthPer100m": 0.2 } },
   "maxUnits": 10,
   "unitAggroRange": 280,
   "minSpacing": 34,
@@ -21,7 +21,7 @@
   "boss": { "midEveryM": 200, "bigEveryM": 1000, "aheadPx": 700, "maxJams": 3 },
   "tierMultiplier": [1, 1, 1.8, 3, 5],
   "proto": { "regenPerSec": 0.02, "auraAtk": 0.1 },
-  "skills": { "linesBonus": 0.5, "absentMult": 0.5, "rally": { "atkBonus": 0.5, "durationMs": 6000, "heal": 0.15 }, "jackpotMult": 3 },
+  "skills": { "linesBonus": 0.5, "absentMult": 0, "casterStack": 0.25, "allRangePx": 450, "rally": { "atkBonus": 0.5, "durationMs": 6000, "heal": 0.15 }, "jackpotMult": 3 },
   "speed": 1.25,
   "defeatDelayMs": 2000
 }
