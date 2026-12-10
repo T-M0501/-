@@ -750,6 +750,8 @@ export class PlayScene extends Phaser.Scene {
 
   /** 押した位置から、リール制御で止める図柄を決めて止める */
   private stopReel(reel: number, press: number, how: 'slip' | 'travel'): void {
+    // 告知のあとは、手で止めても釜がボーナスの図柄を狙う（目押しができなくても揃う。slot.json の noticeAssist）
+    if (slotData.noticeAssist) press = this.autoPress(reel) ?? press;
     const req = { stops: this.decided, reel, press, target: this.plan?.target ?? null };
     const fixed = fixedStop(config, req);
     const stop = chooseStop(config, req);
