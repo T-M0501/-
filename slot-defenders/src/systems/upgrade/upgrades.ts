@@ -74,7 +74,8 @@ export function buy(
 export function computeModifiers(defs: readonly UpgradeDef[], levels: UpgradeLevels): Modifiers {
   const m: Modifiers = { unitMult: {}, maxUnitsBonus: 0, baseHpBonus: 0, autoTimeMult: 1, rankChance: 0, prepSpinsBonus: 0 };
   for (const def of defs) {
-    const lv = levelOf(levels, def.id);
+    // 古いセーブで上限を超えたレベルがあっても、今の上限までとして扱う
+    const lv = Math.min(levelOf(levels, def.id), def.maxLevel);
     switch (def.kind) {
       case 'unitLevel':
         if (def.unit) m.unitMult[def.unit] = (m.unitMult[def.unit] ?? 1) + def.valuePerLevel * lv;

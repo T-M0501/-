@@ -97,3 +97,11 @@ describe('戦闘への反映', () => {
     expect(b.baseHp).toBe(50 + def('base_hp').valuePerLevel);
   });
 });
+
+describe('上限を超えたレベル', () => {
+  it('古いセーブで上限を超えていても、効果は上限まで', async () => {
+    const { computeModifiers } = await import('../src/systems/upgrade/upgrades');
+    const def = { id: 'mu', kind: 'maxUnits' as const, name: 'x', baseCost: 1, costGrowth: 1, maxLevel: 3, valuePerLevel: 1 };
+    expect(computeModifiers([def], { mu: 12 }).maxUnitsBonus).toBe(3);
+  });
+});

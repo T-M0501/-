@@ -120,7 +120,7 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
     maxRankBonus: 0,
   };
   for (const def of cfg.upgrades) {
-    const v = def.valuePerLevel * levelOf(levels, def.id);
+    const v = def.valuePerLevel * Math.min(levelOf(levels, def.id), def.maxLevel);
     switch (def.kind) {
       case 'allUnits':
         m.allUnitsMult += v;
