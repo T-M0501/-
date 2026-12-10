@@ -6,9 +6,9 @@
       "hp": 240, "atk": 22, "range": 44, "attackIntervalMs": 1100, "speed": 45, "splash": 0 },
     { "id": "tesla", "name": "電撃技師", "image": "units/41_ally_tesla_engineer_side.webp", "faceRight": true, "displayHeight": 126,
       "hp": 56, "atk": 11, "range": 130, "attackIntervalMs": 1000, "speed": 60, "splash": 60 },
-    { "id": "drone", "name": "偵察ドローン", "image": "units/42_ally_recon_drone_side.webp", "faceRight": true, "displayHeight": 105,
+    { "id": "drone", "name": "偵察ドローン", "image": "units/42_ally_recon_drone_side.webp", "faceRight": true, "protoImage": "units/53_ally_recon_drone_proto.webp", "displayHeight": 105,
       "hp": 40, "atk": 6, "range": 110, "attackIntervalMs": 400, "speed": 120, "splash": 0 },
-    { "id": "spider_tank", "name": "多脚戦車", "image": "units/43_ally_spider_tank_side.webp", "faceRight": true, "displayHeight": 138,
+    { "id": "spider_tank", "name": "多脚戦車", "image": "units/43_ally_spider_tank_side.webp", "faceRight": true, "protoImage": "units/54_ally_spider_tank_proto.webp", "displayHeight": 138,
       "hp": 128, "atk": 35, "range": 230, "attackIntervalMs": 1600, "speed": 35, "splash": 45 }
   ],
   "tierNames": ["", "量産型", "改良型", "特注型", "試作型"]
