@@ -91,6 +91,10 @@ export class PlayScene extends Phaser.Scene {
   private upgradePanel!: UpgradePanel<UpgradeDef & { icon: string }>;
   private auto = false;
   private spinning = false;
+  /** 最後に回し始めた時刻（ウェイト：次に回せるまでの最短の間隔） */
+  private lastSpinAt = -Infinity;
+  /** ウェイト中にレバーを叩いたとき、ウェイト明けに回す予約 */
+  private spinQueued: Phaser.Time.TimerEvent | null = null;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
   private stopTimers: Phaser.Time.TimerEvent[] = [];
   private coinText!: Phaser.GameObjects.Text;
@@ -224,6 +228,8 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
+    // 毎階層の準備：数回まわして兵をそろえてから、敵が来る
+    this.battle.enablePrep(battleData.prep.spins);
     if (resume?.run.farming) this.battle.resumeFarming();
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
@@ -458,7 +464,7 @@ export class PlayScene extends Phaser.Scene {
   private refreshButtons(): void {
     this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
     this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
-    this.spinLabel.setText(this.spinning ? 'ストップ' : 'スピン');
+    this.spinLabel.setText(this.spinning ? 'ストップ' : this.spinQueued ? '待機…' : 'スピン');
   }
 
   private toggleAuto(): void {
@@ -489,6 +495,19 @@ export class PlayScene extends Phaser.Scene {
   /** manual：手で回した（釜が張りきって、演出が起きやすい） */
   private spin(manual = false): void {
     if (this.spinning || this.reels.some((r) => !r.isIdle)) return;
+    // ウェイト：前の回から minGameIntervalMs たつまでは回らない（叩いておけば、明けたときに回る）
+    const wait = this.lastSpinAt + slotData.timing.minGameIntervalMs - this.time.now;
+    if (wait > 0) {
+      if (!this.spinQueued) {
+        this.spinQueued = this.time.delayedCall(wait, () => {
+          this.spinQueued = null;
+          this.spin(manual);
+        });
+      }
+      this.refreshButtons();
+      return;
+    }
+    this.lastSpinAt = this.time.now;
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
@@ -592,12 +611,20 @@ export class PlayScene extends Phaser.Scene {
     }
 
     const deployed: string[] = [];
+    const merged: string[] = [];
     let full = false;
+    let missed = 0;
     for (const sp of result.spawns) {
       const s = { ...sp, tier: Math.min(3, sp.tier + (bonus?.tierBonus ?? 0)) };
-      if (this.battle.spawnUnit(s.unit, s.tier)) {
+      const name = unitById.get(s.unit)?.name ?? s.unit;
+      const r = this.battle.deploy(s.unit, s.tier);
+      if (r.kind === 'spawned') {
         const tier = unitData.tierNames[s.tier] ?? '';
-        deployed.push(`${unitById.get(s.unit)?.name ?? s.unit}${tier ? `（${tier}）` : ''}`);
+        deployed.push(`${name}${tier ? `（${tier}）` : ''}`);
+      } else if (r.kind === 'merged') {
+        merged.push(`${name}→${unitData.tierNames[r.fighter.tier] || '格上げ'}`);
+      } else if (r.kind === 'missed') {
+        missed++;
       } else {
         full = true;
       }
@@ -607,7 +634,9 @@ export class PlayScene extends Phaser.Scene {
     const roleNames = result.lineWins.filter((w) => !roleById.get(w.role)?.bonus).map((w) => roleById.get(w.role)?.name ?? w.role);
     if (roleNames.length > 0) lines.push(`【${[...new Set(roleNames)].join('・')}】`);
     if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
-    if (full) lines.push('ユニットが満員で出撃できない');
+    if (merged.length > 0) lines.push('格上げ：' + merged.join('・'));
+    if (missed > 0 && deployed.length + merged.length === 0) lines.push('兵は鋳られなかった（戦闘中は出にくい）');
+    if (full) lines.push('満員で、重ねられる兵もいない');
     if (coins > 0) lines.push(`+${coins} コイン`);
     // 中段のガラクタが溜まると、ハズレが防壁を積む
     if (result.junk > 0) {
@@ -621,6 +650,13 @@ export class PlayScene extends Phaser.Scene {
     const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
     if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) this.say('firstJam');
 
+    if (merged.length > 0) this.say('firstMerge');
+    // 準備中なら、1回ぶん使う
+    if (this.battle.inPrep) {
+      const left = this.battle.usePrepSpin();
+      if (left > 0) lines.push(`準備 あと ${left} 回`);
+      this.resultText.setText(lines.join('\n'));
+    }
     if (result.spawns.length > 0) this.say('firstSpawn');
     if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
     if (result.spawns.some((x) => x.tier >= 3)) this.say('firstTriple');
@@ -819,6 +855,13 @@ export class PlayScene extends Phaser.Scene {
           if (type === 'big') this.say('bigBossStart');
           break;
         }
+        case 'prepStart':
+          this.say('prepStart');
+          break;
+        case 'prepEnd':
+          this.showBanner('敵襲！', '#ff9a7a');
+          this.say('prepEnd');
+          break;
         case 'floorClear':
           this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
           if (e.floor === 1) this.say('floorClear1');
@@ -1050,7 +1093,8 @@ export class PlayScene extends Phaser.Scene {
     }
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
-    this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
+    const prep = b.inPrep ? `準備 あと${b.prepLeft}回　` : '';
+    this.unitText.setText(`${prep}ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
     const m = this.machine;
     const stageName = stageDefs[m.stage]?.name ?? '';
     this.slotInfoText.setText(

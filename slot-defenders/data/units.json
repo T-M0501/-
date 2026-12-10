@@ -1,15 +1,15 @@
 {
   "units": [
-    { "id": "infantry", "name": "蒸気歩兵", "image": "units/01_ally_steam_infantry.webp", "faceRight": true, "displayHeight": 84,
-      "hp": 40, "atk": 8, "range": 150, "attackIntervalMs": 800, "speed": 70, "splash": 0 },
-    { "id": "heavy_mech", "name": "重装機兵", "image": "units/02_ally_heavy_mech.webp", "faceRight": false, "displayHeight": 104,
-      "hp": 150, "atk": 14, "range": 44, "attackIntervalMs": 1100, "speed": 45, "splash": 0 },
-    { "id": "tesla", "name": "電撃技師", "image": "units/03_ally_tesla_engineer.webp", "displayHeight": 84,
-      "hp": 35, "atk": 7, "range": 130, "attackIntervalMs": 1000, "speed": 60, "splash": 60 },
-    { "id": "drone", "name": "偵察ドローン", "image": "units/04_ally_recon_drone.webp", "displayHeight": 70,
-      "hp": 25, "atk": 4, "range": 110, "attackIntervalMs": 400, "speed": 120, "splash": 0 },
-    { "id": "spider_tank", "name": "多脚戦車", "image": "units/05_ally_spider_tank.webp", "faceRight": false, "displayHeight": 92,
-      "hp": 80, "atk": 22, "range": 230, "attackIntervalMs": 1600, "speed": 35, "splash": 45 }
+    { "id": "infantry", "name": "蒸気歩兵", "image": "units/01_ally_steam_infantry.webp", "faceRight": true, "displayHeight": 126,
+      "hp": 64, "atk": 13, "range": 150, "attackIntervalMs": 800, "speed": 70, "splash": 0 },
+    { "id": "heavy_mech", "name": "重装機兵", "image": "units/02_ally_heavy_mech.webp", "faceRight": false, "displayHeight": 156,
+      "hp": 240, "atk": 22, "range": 44, "attackIntervalMs": 1100, "speed": 45, "splash": 0 },
+    { "id": "tesla", "name": "電撃技師", "image": "units/03_ally_tesla_engineer.webp", "displayHeight": 126,
+      "hp": 56, "atk": 11, "range": 130, "attackIntervalMs": 1000, "speed": 60, "splash": 60 },
+    { "id": "drone", "name": "偵察ドローン", "image": "units/04_ally_recon_drone.webp", "displayHeight": 105,
+      "hp": 40, "atk": 6, "range": 110, "attackIntervalMs": 400, "speed": 120, "splash": 0 },
+    { "id": "spider_tank", "name": "多脚戦車", "image": "units/05_ally_spider_tank.webp", "faceRight": false, "displayHeight": 138,
+      "hp": 128, "atk": 35, "range": 230, "attackIntervalMs": 1600, "speed": 35, "splash": 45 }
   ],
   "tierNames": ["", "", "強化", "精鋭"]
 }

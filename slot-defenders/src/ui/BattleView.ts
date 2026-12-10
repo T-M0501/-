@@ -31,6 +31,8 @@ interface FighterSprite {
   bar: Phaser.GameObjects.Rectangle;
   barBg: Phaser.GameObjects.Rectangle;
   height: number;
+  /** 格による拡大の前の高さ */
+  baseHeight: number;
   barWidth: number;
   boss?: BossParts;
 }
@@ -84,6 +86,17 @@ export class BattleView {
           const a = this.at(e.x1, e.y1);
           const b = this.at(e.x2, e.y2);
           this.tracer(a.x, a.y, b.x, b.y, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
+          break;
+        }
+        case 'merge': {
+          const sp = this.sprites.get(e.id);
+          if (sp) {
+            // 格が上がったら、絵を大きくし直す
+            sp.height = sp.baseHeight * (1 + (e.tier - 1) * this.opt.tierScaleStep);
+            sp.img.setScale(sp.height / sp.img.height);
+            if (e.tier >= 3) sp.img.setTint(0xffe6a0);
+            this.popText(sp.img.x, sp.img.y - sp.height - 20, '格上げ！', '#ffd36b', 30);
+          }
           break;
         }
         case 'death':
@@ -192,7 +205,7 @@ export class BattleView {
     const bar = this.scene.add.rectangle(0, 0, barWidth, barH, color).setOrigin(0, 0.5);
     img.setAlpha(0);
     this.scene.tweens.add({ targets: img, alpha: 1, duration: f.boss ? 600 : 200 });
-    const s: FighterSprite = { img, bar, barBg, height, barWidth };
+    const s: FighterSprite = { img, bar, barBg, height, baseHeight: this.opt.displayHeight(f.side, f.kind), barWidth };
     if (f.boss) s.boss = this.createBossParts(f);
     this.sprites.set(f.id, s);
     return s;

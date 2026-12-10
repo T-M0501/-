@@ -4,10 +4,14 @@
     "laneRight": 470,
     "enemySpawnY": -790,
     "baseY": 650,
-    "rallyY": 560
+    "rallyY": 560,
+    "advanceY": -200
   },
   "baseHp": 200,
-  "maxUnits": 8,
+  "maxUnits": 5,
+  "prep": { "spins": 3 },
+  "deploy": { "prepChance": 1, "battleChance": 0.25 },
+  "standBack": { "rangeFactor": 0.5, "max": 110 },
   "unitAggroRange": 260,
   "tierMultiplier": [
     1,
@@ -16,17 +20,17 @@
     2.5
   ],
   "floor": {
-    "enemyCountBase": 5,
-    "enemyCountPerFloor": 1,
-    "enemyCountMax": 30,
-    "spawnIntervalMs": 1100,
-    "hpGrowthPerFloor": 0.1,
-    "atkGrowthPerFloor": 0.07,
+    "enemyCountBase": 4,
+    "enemyCountPerFloor": 0.5,
+    "enemyCountMax": 12,
+    "spawnIntervalMs": 2600,
+    "hpGrowthPerFloor": 0.18,
+    "atkGrowthPerFloor": 0.12,
     "coinGrowthPerFloor": 0.06,
     "startDelayMs": 1500,
     "clearDelayMs": 1800,
     "defeatDelayMs": 2500
   },
-  "minSpacing": 34,
+  "minSpacing": 52,
   "junkWall": { "junkPerWall": 3, "hp": 120, "y": 520, "maxHpStack": 3, "image": "units/29_wall_junk_barricade.webp" }
 }

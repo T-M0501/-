@@ -66,7 +66,14 @@ export interface BossState {
 }
 
 export interface BattleConfig {
-  field: { laneLeft: number; laneRight: number; enemySpawnY: number; baseY: number; rallyY: number };
+  /** rallyY：待つ位置。advanceY：戦闘中に進む位置（rallyY と同じなら進まない） */
+  field: { laneLeft: number; laneRight: number; enemySpawnY: number; baseY: number; rallyY: number; advanceY?: number };
+  /** 射程の長い兵は、射程 × rangeFactor（最大 max）だけ後ろに立つ */
+  standBack?: { rangeFactor: number; max: number };
+  /** 毎階層の準備：spins 回まわすまで敵が来ない（PlayScene が enablePrep で有効にする） */
+  prep?: { spins: number };
+  /** スロットの出目で兵が出る確率（準備中／戦闘中） */
+  deploy?: { prepChance: number; battleChance: number };
   baseHp: number;
   maxUnits: number;
   unitAggroRange: number;
@@ -135,14 +142,24 @@ export type BattleEvent =
   | { type: 'strike'; targets: { x: number; y: number }[] }
   | { type: 'heal'; allies: number; base: number }
   | { type: 'reinforce'; count: number }
-  | { type: 'wallBuilt'; x: number; y: number; hp: number; maxHp: number; repaired: boolean };
+  | { type: 'wallBuilt'; x: number; y: number; hp: number; maxHp: number; repaired: boolean }
+  | { type: 'prepStart'; floor: number; spins: number }
+  | { type: 'prepEnd'; floor: number }
+  | { type: 'merge'; id: number; tier: number };
 
-export type BattleState = 'starting' | 'fighting' | 'cleared' | 'defeated';
+export type BattleState = 'prep' | 'starting' | 'fighting' | 'cleared' | 'defeated';
+
+/** スロットの出目で兵を出した結果。merged：満員なので同じ兵を格上げした */
+export type DeployResult =
+  | { kind: 'spawned'; fighter: Fighter }
+  | { kind: 'merged'; fighter: Fighter }
+  | { kind: 'missed' }
+  | { kind: 'full' };
 
 /** 階層ごとの敵の数 */
 export function enemyCountForFloor(cfg: BattleConfig, floor: number): number {
   const f = cfg.floor;
-  return Math.min(f.enemyCountMax, f.enemyCountBase + f.enemyCountPerFloor * (floor - 1));
+  return Math.min(f.enemyCountMax, Math.floor(f.enemyCountBase + f.enemyCountPerFloor * (floor - 1)));
 }
 
 /** 階層による敵の強さの倍率。階層ごとに一定の割合で増える（複利） */
@@ -198,6 +215,10 @@ export class Battle {
   private maxUnitsBonus = 0;
   private baseHpBonus = 0;
   private pending: BattleEvent[] = [];
+  /** 毎階層の準備で回せる回数（0 なら準備なし） */
+  private prepSpins = 0;
+  /** この階層の準備で、あと何回まわせるか */
+  prepLeft = 0;
   /** この階層のボスがまだ出ていない */
   private bossPending: BossType | null = null;
   /** ボスに負けて、1つ前の階層を周回している */
@@ -400,6 +421,74 @@ export class Battle {
     this.baseHp = Math.min(this.baseHp, this.maxBaseHp);
   }
 
+  /**
+   * 毎階層の準備を有効にする。階層の始めに兵を引き上げ、spins 回まわすまで敵を出さない。
+   * 階層が始まったばかり（敵がまだ出ていない）なら、今の階層もすぐ準備にする
+   */
+  enablePrep(spins: number): void {
+    this.prepSpins = Math.max(0, Math.floor(spins));
+    const fresh = this.state === 'starting' && !this.fighters.some((f) => f.side === 'enemy');
+    if (this.prepSpins > 0 && fresh) this.enterPrep();
+  }
+
+  get inPrep(): boolean {
+    return this.state === 'prep';
+  }
+
+  /** 準備の1回を使う。使い切ったら戦闘を始める。残りの回数を返す */
+  usePrepSpin(): number {
+    if (this.state !== 'prep') return 0;
+    this.prepLeft = Math.max(0, this.prepLeft - 1);
+    if (this.prepLeft === 0) {
+      this.state = 'starting';
+      this.stateTimer = this.cfg.floor.startDelayMs;
+      this.pending.push({ type: 'prepEnd', floor: this.floor });
+    }
+    return this.prepLeft;
+  }
+
+  private enterPrep(): void {
+    // 兵は階層ごとに作り直す（防壁は残す）
+    this.fighters = this.fighters.filter((f) => f.side === 'ally' && f.wall);
+    this.state = 'prep';
+    this.prepLeft = this.prepSpins;
+    this.pending.push({ type: 'prepStart', floor: this.floor, spins: this.prepSpins });
+  }
+
+  /**
+   * スロットの出目で兵を出す。準備中は prepChance、それ以外は battleChance の確率で出る。
+   * 満員なら、同じ種類でいちばん格の低い兵を1段上げる（上げられなければ full）
+   */
+  deploy(unitId: string, tier: number): DeployResult {
+    if (this.state === 'defeated') return { kind: 'full' };
+    const d = this.cfg.deploy;
+    const chance = d ? (this.state === 'prep' ? d.prepChance : d.battleChance) : 1;
+    if (chance < 1 && !this.rng.chance(chance)) return { kind: 'missed' };
+    if (this.allyCount < this.maxUnits) {
+      const f = this.spawnUnitNow(unitId, tier);
+      return f ? { kind: 'spawned', fighter: f } : { kind: 'full' };
+    }
+    const maxTier = this.cfg.tierMultiplier.length - 1;
+    const same = this.fighters
+      .filter((f) => f.side === 'ally' && !f.wall && f.kind === unitId && f.tier < maxTier)
+      .sort((a, b) => a.tier - b.tier);
+    const f = same[0];
+    if (!f) return { kind: 'full' };
+    this.setTier(f, Math.min(maxTier, f.tier + 1));
+    this.pending.push({ type: 'merge', id: f.id, tier: f.tier });
+    return { kind: 'merged', fighter: f };
+  }
+
+  /** 格を変える。体力と攻撃は格の倍率に合わせ、体力は満タンにする */
+  private setTier(f: Fighter, tier: number): void {
+    const m = this.cfg.tierMultiplier;
+    const ratio = (m[tier] ?? 1) / (m[f.tier] ?? 1);
+    f.tier = tier;
+    f.maxHp *= ratio;
+    f.atk *= ratio;
+    f.hp = f.maxHp;
+  }
+
   startFloor(floor: number): void {
     this.floor = floor;
     this.state = 'starting';
@@ -411,6 +500,7 @@ export class Battle {
     this.toSpawn = bossType && this.bossCfg ? Math.round(count * this.bossCfg.minionRatio) : count;
     this.spawnTimer = 0;
     this.pending.push({ type: 'floorStart', floor });
+    if (this.prepSpins > 0) this.enterPrep();
   }
 
   /** スロットの結果でユニットを出撃させる。満員なら null */
@@ -617,7 +707,7 @@ export class Battle {
     if (f.boss && this.state === 'fighting') this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
     const field = this.cfg.field;
-    const target = this.state === 'fighting' || this.state === 'starting' || this.state === 'cleared' ? this.nearestFoe(f) : null;
+    const target = this.state === 'fighting' || this.state === 'starting' || this.state === 'cleared' || this.state === 'prep' ? this.nearestFoe(f) : null;
 
     // 敵は防壁を越えられない。防壁の向こうの相手しかいなければ、防壁をたたく
     const wall = f.side === 'enemy' ? this.wall : null;
@@ -647,8 +737,11 @@ export class Battle {
         events.push({ type: 'baseHit', damage: f.atk, x: f.x });
       }
     } else {
-      // 味方は待機線まで進んで待つ
-      this.moveToward(f, f.x, field.rallyY, step);
+      // 味方は、戦闘中は前へ進み、それ以外は待機線で待つ。射程の長い兵ほど後ろに立つ
+      const line = this.state === 'fighting' ? (field.advanceY ?? field.rallyY) : field.rallyY;
+      const sb = this.cfg.standBack;
+      const back = sb ? Math.min(f.range * sb.rangeFactor, sb.max) : 0;
+      this.moveToward(f, f.x, Math.min(field.baseY, line + back), step);
     }
   }
 
