@@ -117,6 +117,10 @@ export class SlotMachine {
   preludeLeft = 0;
   private preludeReal = false;
   private pendingNotice = false;
+  /** この回の終わりに告知する（即告知の回） */
+  get noticePending(): boolean {
+    return this.pendingNotice;
+  }
   /** 最後のボーナスからの回転数（天井用。ボーナス中は数えない） */
   gamesSinceBonus = 0;
   bonusGame: { type: BonusType; spinsLeft: number } | null = null;

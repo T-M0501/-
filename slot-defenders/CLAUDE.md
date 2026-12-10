@@ -62,7 +62,7 @@ slot-defenders/
 └─ tests/
 ```
 
-ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?floor=5` を付けるとその階層から始まる。`?flag=big`（または `reg`）でボーナスが告知された状態から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?role=suika,cherry_weak` で回すたびに順にその小役が当たったことにする。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
+ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?floor=5` を付けるとその階層から始まる。`?flag=big`（または `reg`）でボーナスが告知された状態から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?role=suika,cherry_weak` で回すたびに順にその小役が当たったことにする。`?preview=blue,green,red,gold` で回すたびに順にその予告を出す。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
 
 画像は `public/assets/slot-defenders/`（ゲームの中からは `../assets/slot-defenders/` で読む）。出典は `public/assets/CREDITS.md`。
 
@@ -99,4 +99,4 @@ slot-defenders/
   - [x] 18 Fableの監修で直したこと：スロットのコインも階層で増える（値段と同じ1.06倍ずつ）、ボーナスのあともモードと残り回転を保つ（keepModeThroughBonus）、準備中に足りないときは全部払って回す・助けの判定は等倍の値段（抜け道をふさぐ）、オートは値段が所持の25%を超える回は待つ（spinCost.autoMaxShare）、倍掛けは払えない回だけ等倍（選んだ賭け方は残る。表示は「賭け：等倍／倍掛け」）、「安全弁の調律」の下限を200に（4段とも効く）、レア役の長い滑りは早送り、音の解除用のリスナーを残す（電話のあとでも鳴らし直せる）、遊び方に値段と賭けの説明、「BGM」→「音楽」、slot-spec.md を今の数値に（テスト付き）
   - [x] 19 言葉の統一：お金は「金貨」（コイン・歯車貨をやめる）、味方は「ユニット」（兵をやめる。蒸気歩兵・重装機兵の名前はそのまま）。強化は「Lv」のまま
   - [x] 10 見た目：ボタンは暗い鉄の板＋真鍮の縁＋リベット＋彫り文字（src/ui/SteamUi.ts。色は layout.json の steamUi。押すと沈む）。スピンは歯車の縁の丸いボタン（回す／止める）と下の値段の札、オートと倍掛けはランプ付きのレバー、☰は3本線の板。見出し・数字・ボタンはしっぽり明朝 B1 の極太（同梱。本文はゴシック）。拠点は作者が用意した、めぐり釜を横から見た絵（56 レバーの面を使用。55 ランプの面も同梱。白い背景を抜いた。layout.json の field.baseImage で選ぶ）。体力 66%・33% で暗くなり、ひび・焦げ・火が重なる（field.baseDamage）。絵が無いときは FieldView.drawBase の仮の門。防壁のゲージの文字と四角が重ならないように
-  - [ ] 13 レバーを叩いた時点の予告演出（承認済み）：背景の色ではなく、台のランプ・リール窓の光の色と汽笛の回数で期待度を示す（背景はステージでモードを示すため）。何も出ない回を85〜90%、青・緑は弱いレア役とガセ、赤は強いレア役かボーナス、金は即告知と天井だけ
+  - [x] 13 レバーを叩いた時点の予告演出（src/systems/slot/preview.ts、presentations.json の preview）：背景の色ではなく、リール窓の裏の光と縁の色、汽笛の回数（青0・緑1・赤2・金3）で期待度を示す（背景はステージでモードを示すため）。はずれ・小役の回は92%で何も出ない（ガセで青・緑）。弱いレア役（角歯車・稲妻）は青・緑が多い、強いレア役（中段歯車・鉄槌目・砲撃）は緑・赤、ボーナスは赤が多い。金は即告知の回と天井だけ。全部のリールが止まると消える（テスト付き）

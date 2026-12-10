@@ -28,6 +28,7 @@
     "coin":       { "wave": "triangle", "freq": 1320, "dur": 0.09, "gain": 0.22, "notes": [0, 7], "step": 0.05 },
     "win":        { "wave": "triangle", "freq": 880, "dur": 0.12, "gain": 0.25, "notes": [0, 4, 7, 12], "step": 0.06 },
     "rare":       { "wave": "square", "freq": 660, "dur": 0.1, "gain": 0.18, "filter": 3000, "notes": [0, 7, 12, 19, 24], "step": 0.05 },
+    "preview":    { "wave": "sawtooth", "freq": 1150, "freqEnd": 1320, "dur": 0.2, "gain": 0.15, "filter": 2800, "attack": 0.02 },
     "notice":     { "wave": "sawtooth", "freq": 900, "freqEnd": 1500, "dur": 0.7, "gain": 0.2, "filter": 2600, "attack": 0.05, "then": "hiss" },
     "bonus":      { "wave": "square", "freq": 523, "dur": 0.16, "gain": 0.22, "filter": 3500, "notes": [0, 4, 7, 12, 7, 12, 16, 19], "step": 0.1 },
     "orb":        { "wave": "sine", "freq": 700, "freqEnd": 1400, "dur": 0.12, "gain": 0.12 },

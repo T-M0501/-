@@ -37,6 +37,7 @@ import {
 } from '../systems/meta/meta';
 import { createRng, type Rng } from '../systems/rng';
 import { aimPress, chooseStop, fixedStop } from '../systems/slot/control';
+import { pickPreview, type PreviewColor, type PreviewConfig } from '../systems/slot/preview';
 import { pickEffect, situationOf, type EffectDef, type PresentationConfig } from '../systems/slot/presentation';
 import { SlotMachine, type BonusDef, type LotteryConfig, type MachineEvent, type SpinPlan } from '../systems/slot/machine';
 import {
@@ -75,6 +76,15 @@ const steamTheme = layout.steamUi as SteamTheme;
 const roleById = new Map(config.roles.map((r) => [r.id, r]));
 const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
 const presentationCfg = presentationData as unknown as PresentationConfig;
+type PreviewLook = PreviewConfig & {
+  look: Record<PreviewColor, { color: string; whistles: number }>;
+  glowAlpha: number;
+  frameWidth: number;
+  pulseMs: number;
+  whistleGapMs: number;
+  pad: number;
+};
+const previewCfg = presentationData.preview as unknown as PreviewLook;
 const stageDefs = slotData.stages as Record<string, { name: string; image: string | null; tint: string }>;
 const symbols = symbolData.symbols as SymbolDef[];
 const units = unitData.units as (UnitDef & { displayHeight: number })[];
@@ -122,6 +132,8 @@ export class PlayScene extends Phaser.Scene {
   private autoSw!: LeverSwitch;
   /** 窓の位置（画面座標）。[リール][行] */
   private cellRects: Phaser.Geom.Rectangle[][] = [];
+  /** レバーの時点の予告（リール窓の光） */
+  private previewGlow: Phaser.GameObjects.Graphics | null = null;
   /** リールごとの、止まったときに縁を光らせる行（レア役の決まった止まり方） */
   private rareGlow: ({ rows: number[]; symbol: string } | null)[] = [];
   private dialogue!: DialogueBox;
@@ -152,6 +164,7 @@ export class PlayScene extends Phaser.Scene {
   /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
   private forcedEffects: string[] = [];
   private forcedRoles: string[] = [];
+  private forcedPreviews: string[] = [];
   /** 結晶で買った永久強化の効果（転生しても残る） */
   private meta!: MetaModifiers;
   /** この周で到達した最高の階層と、倒したボスの数（転生のときの結晶の計算に使う） */
@@ -249,6 +262,8 @@ export class PlayScene extends Phaser.Scene {
     this.forcedEffects = (params.get('fx') ?? '').split(',').filter((x) => x);
     // 開発・確認用：?role=suika,cherry_weak（回すたびに順にその小役が当たったことにする）
     this.forcedRoles = (params.get('role') ?? '').split(',').filter((x) => roleById.has(x));
+    // 開発・確認用：?preview=blue,green,red,gold で、回すたびに順にその予告を出す
+    this.forcedPreviews = (params.get('preview') ?? '').split(',').filter((x) => x in previewCfg.look);
     if (flag === 'big' || flag === 'reg') {
       this.machine.carried = flag;
       this.machine.noticed = true;
@@ -652,6 +667,10 @@ export class PlayScene extends Phaser.Scene {
       ? (presentationCfg.effects.find((e) => e.id === forced) ?? null)
       : pickEffect(presentationCfg, situation, manual, this.rng);
     if (effect) this.playEffect(effect);
+    // 予告：リール窓の光の色と汽笛の回数（青＜緑＜赤＜金）
+    const forcedPreview = this.forcedPreviews.shift() as PreviewColor | undefined;
+    const preview = forcedPreview ?? pickPreview(previewCfg, { plan: this.plan, inBonusGame: this.machine.inBonus, noticeNow: this.machine.noticePending }, this.rng);
+    if (preview) this.showPreview(preview);
     this.say('firstSpin');
     let stopped = 0;
     this.reels.forEach((reel, i) => {
@@ -673,6 +692,37 @@ export class PlayScene extends Phaser.Scene {
     });
     if (this.auto) this.scheduleAutoStops();
     this.refreshButtons();
+  }
+
+  /** 予告を出す：リール窓の裏から色の光がにじみ、縁が光る。汽笛を色の強さの回数だけ鳴らす */
+  private showPreview(color: PreviewColor): void {
+    this.hidePreview(true);
+    const look = previewCfg.look[color];
+    const c = Number(look.color);
+    const all = this.cellRects.flat();
+    const left = Math.min(...all.map((r) => r.x)) - previewCfg.pad;
+    const top = Math.min(...all.map((r) => r.y)) - previewCfg.pad;
+    const right = Math.max(...all.map((r) => r.right)) + previewCfg.pad;
+    const bottom = Math.max(...all.map((r) => r.bottom)) + previewCfg.pad;
+    const g = this.add.graphics().setDepth(HUD_DEPTH - 2).setBlendMode(Phaser.BlendModes.ADD);
+    g.fillStyle(c, previewCfg.glowAlpha).fillRect(left, top, right - left, bottom - top);
+    g.lineStyle(previewCfg.frameWidth, c, 0.9).strokeRect(left, top, right - left, bottom - top);
+    g.setAlpha(0);
+    this.tweens.add({ targets: g, alpha: { from: 0.35, to: 1 }, duration: previewCfg.pulseMs, yoyo: true, repeat: -1 });
+    this.previewGlow = g;
+    for (let i = 0; i < look.whistles; i++) this.time.delayedCall(i * previewCfg.whistleGapMs, () => sfx.play('preview'));
+  }
+
+  private hidePreview(now = false): void {
+    const g = this.previewGlow;
+    if (!g) return;
+    this.previewGlow = null;
+    this.tweens.killTweensOf(g);
+    if (now) {
+      g.destroy();
+      return;
+    }
+    this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
   }
 
   /** オートのときは、決まった間隔で左から順にランダムな位置で止める */
@@ -716,6 +766,7 @@ export class PlayScene extends Phaser.Scene {
 
   private onAllStopped(): void {
     this.clearStopTimers();
+    this.hidePreview();
     this.spinning = false;
     const grid = gridFromStops(
       config.reels,

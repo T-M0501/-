@@ -1,6 +1,24 @@
 {
   "fireChance": { "hazure": 0.03, "small": 0.03, "rare": 0.35, "bonus": 0.75, "bonusGame": 0.15 },
   "manualChanceMult": 1.5,
+  "preview": {
+    "weakRare": ["cherry_weak", "suika"],
+    "strongRare": ["cherry_strong", "chance", "strong_bell"],
+    "weights": {
+      "none": { "none": 92, "blue": 6, "green": 2 },
+      "weakRare": { "none": 35, "blue": 40, "green": 22, "red": 3 },
+      "strongRare": { "none": 15, "blue": 20, "green": 35, "red": 30 },
+      "bonus": { "none": 10, "blue": 15, "green": 25, "red": 50 },
+      "gold": { "gold": 1 }
+    },
+    "look": {
+      "blue": { "color": "0x4aa8ff", "whistles": 0 },
+      "green": { "color": "0x4dff8a", "whistles": 1 },
+      "red": { "color": "0xff3a2a", "whistles": 2 },
+      "gold": { "color": "0xffd040", "whistles": 3 }
+    },
+    "glowAlpha": 0.32, "frameWidth": 8, "pulseMs": 340, "whistleGapMs": 260, "pad": 10
+  },
   "images": { "cutin": "effects/21_effect_cutin_heavy_mech.webp", "warning": "effects/22_effect_warning_corridor.webp" },
   "effects": [
     {
