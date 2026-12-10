@@ -1,0 +1,43 @@
+{
+  "speakers": {
+    "teko": { "name": "テコ", "color": "#f5c96a" },
+    "gatan": { "name": "ガタン", "color": "#9fd3a8" },
+    "zargan": { "name": "刻限卿ザルガン", "color": "#e06a5a" },
+    "nanatsu": { "name": "ナナツ", "color": "#ffe9b8" },
+    "hazure": { "name": "ハズレ", "color": "#b9a48a" }
+  },
+  "box": { "durationMs": 4200, "maxQueueForRepeat": 1, "fontSize": 26, "rubySize": 13, "nameSize": 22 },
+  "lines": [
+    { "id": "t01", "trigger": "start", "speaker": "teko", "once": true, "text": "起きな、回し手。\n釜はもうあったまってるよ。" },
+    { "id": "t02", "trigger": "start", "speaker": "teko", "once": true, "text": "この子が『めぐり釜』。\n街でただ1台、塔に逆らえる機械さ。" },
+    { "id": "t03", "trigger": "start", "speaker": "teko", "once": true, "text": "まずは回してみな。\n右下の『スピン』か、左のレバーだよ。" },
+    { "id": "t04", "trigger": "firstSpin", "speaker": "teko", "once": true, "text": "回ってるリールを押すと止まる。\nねらって止めるのが『目押し』。" },
+    { "id": "t05", "trigger": "firstSpawn", "speaker": "teko", "once": true, "text": "中段の図柄の型で、兵が鋳られる。\n蒸気銃なら蒸気歩兵、って具合。" },
+    { "id": "t06", "trigger": "firstSpawn", "speaker": "teko", "once": true, "text": "何が出るかは運まかせ。\nだから塔にも先が読めないのさ。" },
+    { "id": "t07", "trigger": "firstEnemy", "speaker": "teko", "once": true, "text": "来たよ、塔のネズミだ。\n道を下りて、釜をかじりに来る。" },
+    { "id": "t08", "trigger": "firstEnemy", "speaker": "teko", "once": true, "text": "兵は勝手に戦う。あんたの仕事は\n回して、兵を切らさないこと。" },
+    { "id": "t09", "trigger": "firstCoin", "speaker": "teko", "once": true, "text": "倒すと[歯車貨|はぐるまか]が落ちる。\n歯車の図柄がそろっても入るよ。" },
+    { "id": "t10", "trigger": "firstBaseHit", "speaker": "teko", "once": true, "text": "左上の赤い目盛りが釜の体力。\nゼロになったら、この子は壊れる。" },
+    { "id": "t11", "trigger": "firstJunk", "speaker": "teko", "once": true, "text": "ハズレ？ 気にしない。\nガラクタも、溜まれば役に立つ。" },
+    { "id": "t12", "trigger": "autoHint", "speaker": "teko", "once": true, "text": "手が疲れたら『オート』。\n釜がひとりで回ってくれる。" },
+    { "id": "t13", "trigger": "autoHint", "speaker": "teko", "once": true, "text": "ただし、手で回したほうが\nこの子は張りきる。覚えときな。" },
+    { "id": "t14", "trigger": "floorClear1", "speaker": "teko", "once": true, "text": "片づいた！ 1階層クリア。\nこのまま上をめざすよ。" },
+    { "id": "t15", "trigger": "canUpgrade", "speaker": "teko", "once": true, "text": "[歯車貨|はぐるまか]が溜まったね。\n下の『強化』を開いてみな。" },
+    { "id": "t16", "trigger": "upgradeOpened", "speaker": "teko", "once": true, "text": "兵を強くするか、数を増やすか。\n釜そのものも鍛えられる。" },
+    { "id": "t17", "trigger": "firstUpgrade", "speaker": "teko", "once": true, "text": "いい音になった。\nケチらず使いな、溜めても重いだけ。" },
+    { "id": "t18", "trigger": "firstPair", "speaker": "teko", "once": true, "text": "2つそろった！\n強化版の兵が出るよ。" },
+    { "id": "t19", "trigger": "firstTriple", "speaker": "teko", "once": true, "text": "3つそろい！ 精鋭のお出ましだ。\nこいつは頼りになるよ。" },
+    { "id": "t20", "trigger": "firstRaider", "speaker": "teko", "once": true, "text": "ドリルの徴発係だ。硬いよ。\n重装機兵がいると心強いね。" },
+    { "id": "g01", "trigger": "midBossStart", "speaker": "gatan", "once": false, "text": "まもなく、定刻列車がまいります。\n拠点ごと、お下がりください。" },
+    { "id": "t26", "trigger": "midBossFirst", "speaker": "teko", "once": true, "text": "下がるもんか！ 見な、あいつの頭。\nリールだ。この子の真似をしてる。" },
+    { "id": "t27", "trigger": "midBossFirst", "speaker": "teko", "once": true, "text": "7が3つそろうと必殺技が来る。\n歯車を目押しで中段に出せば止まる！" },
+    { "id": "t28", "trigger": "firstJam", "speaker": "teko", "once": true, "text": "今の目押しで、あっちを1列止めた！\n真似っこは、本物に弱いのさ。" },
+    { "id": "g02", "trigger": "bossSpecial", "speaker": "gatan", "once": false, "text": "定刻どおり、発車いたします！\nお足もとにご注意ください！" },
+    { "id": "g03", "trigger": "midBossDefeat", "speaker": "gatan", "once": false, "text": "ち、遅延……三分の遅延……\nまた始末書だ……！" },
+    { "id": "t30", "trigger": "midBossDefeat", "speaker": "teko", "once": true, "text": "やった！ ……でも上はもっと硬い。\n次の山は10階層、分塔の番人だよ。" },
+    { "id": "t31", "trigger": "bossFailed", "speaker": "teko", "once": false, "text": "まだ早かったね。一段下がるよ。\n稼ぎ直して、もう一度だ。" },
+    { "id": "t32", "trigger": "bossFailedFirst", "speaker": "teko", "once": true, "text": "強くなったら、右の『ボスに再挑戦』を\n押しな。いつでも行けるよ。" },
+    { "id": "z01", "trigger": "bigBossStart", "speaker": "zargan", "once": false, "text": "おまえが何度登ろうと、\n朝は同じ時刻に来る。" },
+    { "id": "t40", "trigger": "bigBossDefeat", "speaker": "teko", "once": false, "text": "鐘が……止まった。\nこの層、時間が動いてるよ！" }
+  ]
+}

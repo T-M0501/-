@@ -1,16 +1,29 @@
 import Phaser from 'phaser';
 import battleData from '../../data/battle.json';
+import bossData from '../../data/bosses.json';
+import dialogueData from '../../data/dialogue.json';
 import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import upgradeData from '../../data/upgrades.json';
-import { Battle, type BattleConfig, type BattleEvent, type EnemyDef, type UnitDef } from '../systems/battle/battle';
+import {
+  Battle,
+  bossTypeForFloor,
+  type BattleConfig,
+  type BattleEvent,
+  type BossConfig,
+  type BossType,
+  type EnemyDef,
+  type UnitDef,
+} from '../systems/battle/battle';
+import { DialogueBook, type DialogueLine } from '../systems/dialogue/dialogue';
 import { createRng, type Rng } from '../systems/rng';
 import { evaluate, gridFromStops, randomStops, type SlotConfig, type SpinResult, type SymbolDef } from '../systems/slot/slot';
-import { buy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
+import { buy, canBuy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
 import { BattleView } from '../ui/BattleView';
+import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
 
@@ -21,6 +34,10 @@ const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
 const unitById = new Map(units.map((u) => [u.id, u]));
 const enemyById = new Map(enemies.map((e) => [e.id, e]));
 const upgradeDefs = upgradeData.upgrades as (UpgradeDef & { icon: string })[];
+const bossCfg = bossData as BossConfig;
+const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
+/** 図柄ID → ボスのリールを止める数（歯車など） */
+const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
 
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const HUD_DEPTH = layout.battleView.depthHud;
@@ -50,6 +67,14 @@ export class PlayScene extends Phaser.Scene {
   private autoBg!: Phaser.GameObjects.Rectangle;
   /** 窓の位置（画面座標）。[リール][行] */
   private cellRects: Phaser.Geom.Rectangle[][] = [];
+  private dialogue!: DialogueBox;
+  private book!: DialogueBook;
+  private spinCount = 0;
+  /** この回転で、自分の指でリールを止めたか（目押し） */
+  private manualStop = false;
+  /** 戦場にいるボスのID → 種類（倒したときの台詞に使う） */
+  private bossIds = new Map<number, BossType>();
+  private retryButton!: Phaser.GameObjects.Container;
 
   constructor() {
     super('Play');
@@ -63,6 +88,8 @@ export class PlayScene extends Phaser.Scene {
     this.modifiers = computeModifiers(upgradeDefs, this.levels);
     this.reels = [];
     this.cellRects = [];
+    this.spinCount = 0;
+    this.bossIds = new Map();
 
     const W = layout.gameWidth;
     const H = layout.gameHeight;
@@ -73,13 +100,31 @@ export class PlayScene extends Phaser.Scene {
     this.createHud();
     this.createButtons();
 
-    this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng);
+    // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
+    const startFloor = Math.max(1, Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 1));
+    this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battleView = new BattleView(this, {
       displayHeight: (side, kind) =>
-        (side === 'ally' ? unitById.get(kind)?.displayHeight : enemyById.get(kind)?.displayHeight) ?? 80,
+        (side === 'ally'
+          ? unitById.get(kind)?.displayHeight
+          : (enemyById.get(kind)?.displayHeight ?? bossById.get(kind)?.displayHeight)) ?? 80,
       tierScaleStep: layout.battleView.tierScaleStep,
       fontFamily: FONT,
+      reelSymbols: symbols.map((x) => x.id),
+      bossBarWidth: layout.battleView.bossBarWidth,
+      bossReelSize: layout.battleView.bossReelSize,
     });
+
+    const dl = layout.dialogue;
+    this.dialogue = new DialogueBox(this, {
+      ...dl,
+      ...dialogueData.box,
+      fontFamily: FONT,
+      depth: HUD_DEPTH + 30,
+      speakers: dialogueData.speakers,
+    });
+    this.book = new DialogueBook(dialogueData.lines as DialogueLine[]);
+    this.createRetryButton();
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -97,11 +142,22 @@ export class PlayScene extends Phaser.Scene {
       for (const r of this.reels) r.update(step);
       const events = this.battle.step(step);
       this.handleBattleEvents(events);
-      this.battleView.sync(this.battle.fighters);
+      this.battleView.sync(this.battle.fighters, step);
       this.battleView.playEvents(events);
       this.updateHud();
       this.upgradePanel.refresh(this.levels, this.coins);
+      this.dialogue.update(step);
+      if (this.book.hasUnseen('canUpgrade') && upgradeDefs.some((d) => canBuy(d, this.levels, this.coins))) {
+        this.say('canUpgrade');
+      }
     });
+
+    this.say('start');
+  }
+
+  /** きっかけに合う台詞を出す（チュートリアルは一度だけ） */
+  private say(trigger: string): void {
+    this.dialogue.push(this.book.take(trigger));
   }
 
   // ---------- スロット ----------
@@ -137,7 +193,9 @@ export class PlayScene extends Phaser.Scene {
         .setOrigin(0, 0)
         .setInteractive();
       zone.on('pointerdown', () => {
-        if (reel.isSpinning) reel.requestStop();
+        if (!reel.isSpinning) return;
+        this.manualStop = true;
+        reel.requestStop();
       });
     });
 
@@ -165,7 +223,15 @@ export class PlayScene extends Phaser.Scene {
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
     this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
-    const up = make(b.upgradeX, 0x3a2f24, () => this.upgradePanel.setOpen(!this.upgradePanel.isOpen), b.upgradeWidth);
+    const up = make(
+      b.upgradeX,
+      0x3a2f24,
+      () => {
+        this.upgradePanel.setOpen(!this.upgradePanel.isOpen);
+        if (this.upgradePanel.isOpen) this.say('upgradeOpened');
+      },
+      b.upgradeWidth,
+    );
     up.text.setText('強化');
     this.refreshButtons();
   }
@@ -196,7 +262,9 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     const next = this.reels.find((r) => r.isSpinning);
-    next?.requestStop();
+    if (!next) return;
+    this.manualStop = true;
+    next.requestStop();
   }
 
   private spin(): void {
@@ -204,6 +272,9 @@ export class PlayScene extends Phaser.Scene {
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
+    this.spinCount++;
+    this.manualStop = false;
+    this.say('firstSpin');
     let stopped = 0;
     for (const reel of this.reels) {
       reel.start(() => {
@@ -277,6 +348,17 @@ export class PlayScene extends Phaser.Scene {
     if (result.junk > 0) lines.push(`ガラクタ +${result.junk}`);
     if (result.bonus) lines.push('ボーナス！');
     this.resultText.setText(lines.join('\n'));
+
+    // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
+    const deployRow = result.grid.map((col) => col[config.deployRow]);
+    const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
+    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) this.say('firstJam');
+
+    if (result.spawns.length > 0) this.say('firstSpawn');
+    if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
+    if (result.spawns.some((x) => x.tier >= 3)) this.say('firstTriple');
+    if (result.junk > 0) this.say('firstJunk');
+    if (this.spinCount >= 3 && !this.auto) this.say('autoHint');
   }
 
   private flashCell(rect: Phaser.Geom.Rectangle): void {
@@ -293,6 +375,7 @@ export class PlayScene extends Phaser.Scene {
     this.coins = r.coins;
     this.modifiers = computeModifiers(upgradeDefs, this.levels);
     this.battle.setModifiers(this.modifiers);
+    this.say('firstUpgrade');
   }
 
   // ---------- 戦闘 ----------
@@ -300,22 +383,58 @@ export class PlayScene extends Phaser.Scene {
   private handleBattleEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
       switch (e.type) {
-        case 'death':
-          if (e.side === 'enemy') this.coins += e.coins;
+        case 'spawn':
+          if (e.fighter.side === 'enemy') {
+            this.say('firstEnemy');
+            if (e.fighter.kind === 'raider') this.say('firstRaider');
+          }
           break;
+        case 'death': {
+          if (e.side !== 'enemy') break;
+          this.coins += e.coins;
+          if (e.coins > 0) this.say('firstCoin');
+          const bossType = this.bossIds.get(e.id);
+          if (bossType) {
+            this.bossIds.delete(e.id);
+            this.showBanner(bossType === 'big' ? '番人 撃破！' : '定刻列車 撃破！', '#f5c96a');
+            this.say(bossType === 'big' ? 'bigBossDefeat' : 'midBossDefeat');
+          }
+          break;
+        }
         case 'baseHit':
           this.cameras.main.shake(80, 0.004);
+          this.say('firstBaseHit');
           break;
-        case 'floorStart':
-          this.showBanner(`階層 ${e.floor}`, '#f0d9a8');
+        case 'floorStart': {
+          const type = bossTypeForFloor(bossCfg, e.floor);
+          const farm = this.battle.farming ? '（周回）' : '';
+          this.showBanner(type ? `階層 ${e.floor}\n${type === 'big' ? '大ボス' : '中ボス'}` : `階層 ${e.floor}${farm}`, type ? '#ff9a7a' : '#f0d9a8');
+          if (type === 'mid') this.say('midBossStart');
+          if (type === 'big') this.say('bigBossStart');
           break;
+        }
         case 'floorClear':
           this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
+          if (e.floor === 1) this.say('floorClear1');
+          break;
+        case 'bossSpawn':
+          this.bossIds.set(e.id, e.bossType);
+          if (e.bossType === 'mid') this.say('midBossFirst');
+          break;
+        case 'bossSpecial':
+          if (this.bossIds.get(e.id) === 'mid') this.say('bossSpecial');
           break;
         case 'defeat':
           this.battleView.clear();
-          // TODO(仕様未定): S6で転生を作るまでは、同じ階層をやり直す
-          this.showBanner(`拠点が破壊された\n階層 ${e.floor} をやり直す`, '#ff7a5c');
+          this.bossIds.clear();
+          if (e.bossFailed) {
+            this.showBanner(`ボスに敗北\n1つ前の階層で稼ぎ直す`, '#ff7a5c');
+            this.say('bossFailed');
+            this.say('bossFailedFirst');
+          } else {
+            // TODO(仕様未定): S6で転生を作るまでは、同じ階層をやり直す
+            this.showBanner(`拠点が破壊された\n階層 ${e.floor} をやり直す`, '#ff7a5c');
+          }
           break;
         default:
           break;
@@ -340,6 +459,22 @@ export class PlayScene extends Phaser.Scene {
   }
 
   // ---------- HUD ----------
+
+  /** ボスに負けて周回しているときだけ出る「ボスに再挑戦」ボタン */
+  private createRetryButton(): void {
+    const r = layout.retryButton;
+    const bg = this.add
+      .rectangle(0, 0, r.width, r.height, 0x6a1f14, 0.95)
+      .setStrokeStyle(3, 0xffb070)
+      .setInteractive({ useHandCursor: true });
+    const text = this.add
+      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: '28px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+      .setOrigin(0.5);
+    bg.on('pointerdown', () => {
+      if (this.battle.retryBoss()) this.battleView.clear();
+    });
+    this.retryButton = this.add.container(r.x, r.y, [bg, text]).setDepth(HUD_DEPTH + 5).setVisible(false);
+  }
 
   private createHud(): void {
     const h = layout.hud;
@@ -397,7 +532,8 @@ export class PlayScene extends Phaser.Scene {
   private updateHud(): void {
     const b = this.battle;
     this.coinText.setText(`コイン ${this.coins}`);
-    this.floorText.setText(`階層 ${b.floor}`);
+    this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
+    this.retryButton.setVisible(b.farming);
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
     this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);

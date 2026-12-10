@@ -1,6 +1,6 @@
 {
   "symbols": [
-    { "id": "gear", "name": "歯車", "image": "symbols/12_symbol_gear.webp", "role": "coin" },
+    { "id": "gear", "name": "歯車", "image": "symbols/12_symbol_gear.webp", "role": "coin", "bossJam": 1 },
     { "id": "gun", "name": "蒸気銃", "image": "symbols/13_symbol_steam_gun.webp", "role": "unit", "unit": "infantry" },
     { "id": "hammer", "name": "ハンマー", "image": "symbols/14_symbol_hammer.webp", "role": "unit", "unit": "heavy_mech" },
     { "id": "lightning", "name": "稲妻", "image": "symbols/15_symbol_lightning.webp", "role": "unit", "unit": "tesla" },

@@ -26,6 +26,45 @@ export interface EnemyDef extends CombatStats {
   weight: number;
 }
 
+export type BossType = 'mid' | 'big';
+
+export interface BossDef extends CombatStats {
+  id: string;
+  type: BossType;
+  name: string;
+  aggroRange: number;
+  coins: number;
+  /** 出てくる高さ（省略すると雑魚と同じ） */
+  spawnY?: number;
+  reel: { spinIntervalMs: number; revealMs: number; sevenChance: number; otherSymbols: string[] };
+  /** 必殺技：攻撃力に掛ける倍率（味方全員へ／拠点へ） */
+  special: { allyDamageMult: number; baseDamageMult: number };
+}
+
+export interface BossConfig {
+  midEvery: number;
+  bigEvery: number;
+  /** ボスの階層で、ボスと一緒に出る雑魚の割合 */
+  minionRatio: number;
+  /** ボスのリールを止められる回数の上限（溜めておける数） */
+  maxJams: number;
+  bosses: BossDef[];
+}
+
+/** ボスのリールの図柄。'jammed' は妨害で止められた列 */
+export type BossSymbol = string;
+export const JAMMED = 'jammed';
+export const BOSS_SEVEN = 'seven';
+
+export interface BossState {
+  def: BossDef;
+  phase: 'wait' | 'spinning';
+  timer: number;
+  /** 回転中の結果（回り終わると公開） */
+  symbols: BossSymbol[];
+  jams: number;
+}
+
 export interface BattleConfig {
   field: { laneLeft: number; laneRight: number; enemySpawnY: number; baseY: number; rallyY: number };
   baseHp: number;
@@ -68,6 +107,8 @@ export interface Fighter {
   splash: number;
   aggroRange: number;
   coins: number;
+  /** ボスのときだけ持つ */
+  boss?: BossState;
 }
 
 export type BattleEvent =
@@ -77,7 +118,13 @@ export type BattleEvent =
   | { type: 'baseHit'; damage: number; x: number }
   | { type: 'floorStart'; floor: number }
   | { type: 'floorClear'; floor: number }
-  | { type: 'defeat'; floor: number };
+  | { type: 'defeat'; floor: number; bossFailed: boolean }
+  | { type: 'bossSpawn'; id: number; bossType: BossType; name: string }
+  | { type: 'bossSpinStart'; id: number; revealMs: number }
+  | { type: 'bossSpinResult'; id: number; symbols: BossSymbol[]; special: boolean; jammed: boolean }
+  | { type: 'bossSpecial'; id: number; x: number; y: number; allyDamage: number; baseDamage: number }
+  | { type: 'bossJam'; id: number; jams: number }
+  | { type: 'farming'; floor: number };
 
 export type BattleState = 'starting' | 'fighting' | 'cleared' | 'defeated';
 
@@ -95,6 +142,22 @@ export function floorScale(cfg: BattleConfig, floor: number): { hp: number; atk:
     atk: Math.pow(1 + cfg.floor.atkGrowthPerFloor, n),
     coins: Math.pow(1 + cfg.floor.coinGrowthPerFloor, n),
   };
+}
+
+/** その階層がボスの階層なら種類を返す（大ボスが優先） */
+export function bossTypeForFloor(cfg: BossConfig, floor: number): BossType | null {
+  if (cfg.bigEvery > 0 && floor % cfg.bigEvery === 0) return 'big';
+  if (cfg.midEvery > 0 && floor % cfg.midEvery === 0) return 'mid';
+  return null;
+}
+
+/** ボスのリールを1回まわした結果。jammed の列はかならず外れる */
+export function rollBossReels(def: BossDef, jammedIndex: number, rng: Rng): { symbols: BossSymbol[]; special: boolean } {
+  const symbols: BossSymbol[] = [0, 1, 2].map((i) => {
+    if (i === jammedIndex) return JAMMED;
+    return rng.chance(def.reel.sevenChance) ? BOSS_SEVEN : rng.pick(def.reel.otherSymbols);
+  });
+  return { symbols, special: symbols.every((x) => x === BOSS_SEVEN) };
 }
 
 /** その階層に出る敵を、重みに従って1体選ぶ */
@@ -124,6 +187,12 @@ export class Battle {
   private maxUnitsBonus = 0;
   private baseHpBonus = 0;
   private pending: BattleEvent[] = [];
+  /** この階層のボスがまだ出ていない */
+  private bossPending: BossType | null = null;
+  /** ボスに負けて、1つ前の階層を周回している */
+  private farmingFlag = false;
+  /** 次の敗北をボスの失敗として扱うか（その階層の開始時に決める） */
+  private isBossFloorNow = false;
 
   constructor(
     private readonly cfg: BattleConfig,
@@ -131,6 +200,7 @@ export class Battle {
     private readonly enemies: readonly EnemyDef[],
     private readonly rng: Rng,
     startFloor = 1,
+    private readonly bossCfg: BossConfig | null = null,
   ) {
     this.baseHp = cfg.baseHp;
     this.startFloor(startFloor);
@@ -150,7 +220,39 @@ export class Battle {
 
   /** まだ倒していない敵の数（出現待ちを含む） */
   get enemiesLeft(): number {
-    return this.toSpawn + this.fighters.filter((f) => f.side === 'enemy').length;
+    return this.toSpawn + (this.bossPending ? 1 : 0) + this.fighters.filter((f) => f.side === 'enemy').length;
+  }
+
+  get farming(): boolean {
+    return this.farmingFlag;
+  }
+
+  /** 戦場にいるボス（いなければ null） */
+  get boss(): Fighter | null {
+    return this.fighters.find((f) => f.boss) ?? null;
+  }
+
+  /**
+   * スロットの図柄でボスのリールを止める回数を足す。足せた数を返す。
+   * 次にボスがリールを回すとき、1列が止まって必殺技が出なくなる。
+   */
+  jamBoss(n: number): number {
+    const b = this.boss;
+    if (!b?.boss || !this.bossCfg || n <= 0) return 0;
+    const before = b.boss.jams;
+    b.boss.jams = Math.min(this.bossCfg.maxJams, before + n);
+    const added = b.boss.jams - before;
+    if (added > 0) this.pending.push({ type: 'bossJam', id: b.id, jams: b.boss.jams });
+    return added;
+  }
+
+  /** 周回をやめて、ボスの階層にすぐ挑みなおす */
+  retryBoss(): boolean {
+    if (!this.farmingFlag || this.state === 'defeated') return false;
+    this.farmingFlag = false;
+    this.fighters = this.fighters.filter((f) => f.side === 'ally');
+    this.startFloor(this.floor + 1);
+    return true;
   }
 
   /**
@@ -178,7 +280,11 @@ export class Battle {
     this.floor = floor;
     this.state = 'starting';
     this.stateTimer = this.cfg.floor.startDelayMs;
-    this.toSpawn = enemyCountForFloor(this.cfg, floor);
+    const bossType = this.bossCfg ? bossTypeForFloor(this.bossCfg, floor) : null;
+    this.isBossFloorNow = bossType !== null;
+    this.bossPending = bossType;
+    const count = enemyCountForFloor(this.cfg, floor);
+    this.toSpawn = bossType && this.bossCfg ? Math.round(count * this.bossCfg.minionRatio) : count;
     this.spawnTimer = 0;
     this.pending.push({ type: 'floorStart', floor });
   }
@@ -211,13 +317,21 @@ export class Battle {
       if (this.stateTimer <= 0) this.state = 'fighting';
     } else if (this.state === 'cleared') {
       this.stateTimer -= dtMs;
-      if (this.stateTimer <= 0) this.startFloor(this.floor + 1);
+      // 周回中は同じ階層をくり返す
+      if (this.stateTimer <= 0) this.startFloor(this.farmingFlag ? this.floor : this.floor + 1);
     } else if (this.state === 'defeated') {
       this.stateTimer -= dtMs;
       if (this.stateTimer <= 0) {
-        // TODO(仕様未定): S6で転生（ジェム）を作るまでは、同じ階層をやり直す
         this.baseHp = this.maxBaseHp;
-        this.startFloor(this.floor);
+        if (this.isBossFloorNow && this.floor > 1) {
+          // ボスに負けたら、1つ前の階層を周回して稼ぎ直す
+          this.farmingFlag = true;
+          this.startFloor(this.floor - 1);
+          this.pending.push({ type: 'farming', floor: this.floor });
+        } else {
+          // TODO(仕様未定): S6で転生（ジェム）を作るまでは、同じ階層をやり直す
+          this.startFloor(this.floor);
+        }
       }
       return events.concat(this.drainPending());
     }
@@ -242,7 +356,8 @@ export class Battle {
       // 敗北したら戦場を片付ける
       this.fighters = [];
       this.toSpawn = 0;
-      events.push({ type: 'defeat', floor: this.floor });
+      this.bossPending = null;
+      events.push({ type: 'defeat', floor: this.floor, bossFailed: this.isBossFloorNow });
     }
     return events.concat(this.drainPending());
   }
@@ -254,10 +369,15 @@ export class Battle {
   }
 
   private spawnEnemies(dtMs: number, events: BattleEvent[]): void {
-    if (this.toSpawn <= 0) return;
+    if (this.toSpawn <= 0 && !this.bossPending) return;
     this.spawnTimer -= dtMs;
     if (this.spawnTimer > 0) return;
     this.spawnTimer = this.cfg.floor.spawnIntervalMs;
+    if (this.bossPending) {
+      this.spawnBoss(this.bossPending, events);
+      this.bossPending = null;
+      return;
+    }
     this.toSpawn--;
     const def = pickEnemy(this.enemies, this.floor, this.rng);
     const s = floorScale(this.cfg, this.floor);
@@ -270,6 +390,53 @@ export class Battle {
     });
     this.fighters.push(f);
     events.push({ type: 'spawn', fighter: f });
+  }
+
+  private spawnBoss(type: BossType, events: BattleEvent[]): void {
+    const def = this.bossCfg?.bosses.find((b) => b.type === type);
+    if (!def) return;
+    const s = floorScale(this.cfg, this.floor);
+    const f = this.makeFighter('enemy', def.id, 1, def, {
+      hp: def.hp * s.hp,
+      atk: def.atk * s.atk,
+      aggro: def.aggroRange,
+      coins: Math.round(def.coins * s.coins),
+      y: def.spawnY ?? this.cfg.field.enemySpawnY,
+    });
+    f.x = (this.cfg.field.laneLeft + this.cfg.field.laneRight) / 2;
+    f.boss = { def, phase: 'wait', timer: def.reel.spinIntervalMs, symbols: [], jams: 0 };
+    this.fighters.push(f);
+    events.push({ type: 'spawn', fighter: f });
+    events.push({ type: 'bossSpawn', id: f.id, bossType: type, name: def.name });
+  }
+
+  /** ボスのリール：一定時間ごとに回し、回り終わったら結果を出す */
+  private tickBossReel(f: Fighter, dtMs: number, events: BattleEvent[]): void {
+    const b = f.boss;
+    if (!b) return;
+    b.timer -= dtMs;
+    if (b.timer > 0) return;
+    if (b.phase === 'wait') {
+      // 回し始める時点で、止められた列（妨害）を決める
+      const jammedIndex = b.jams > 0 ? this.rng.int(0, 2) : -1;
+      if (jammedIndex >= 0) b.jams--;
+      b.symbols = rollBossReels(b.def, jammedIndex, this.rng).symbols;
+      b.phase = 'spinning';
+      b.timer = b.def.reel.revealMs;
+      events.push({ type: 'bossSpinStart', id: f.id, revealMs: b.def.reel.revealMs });
+      return;
+    }
+    const special = b.symbols.every((x) => x === BOSS_SEVEN);
+    events.push({ type: 'bossSpinResult', id: f.id, symbols: b.symbols, special, jammed: b.symbols.includes(JAMMED) });
+    if (special) {
+      const allyDamage = f.atk * b.def.special.allyDamageMult;
+      const baseDamage = f.atk * b.def.special.baseDamageMult;
+      for (const o of this.fighters) if (o.side === 'ally') o.hp -= allyDamage;
+      this.baseHp -= baseDamage;
+      events.push({ type: 'bossSpecial', id: f.id, x: f.x, y: f.y, allyDamage, baseDamage });
+    }
+    b.phase = 'wait';
+    b.timer = b.def.reel.spinIntervalMs;
   }
 
   private makeFighter(
@@ -317,6 +484,7 @@ export class Battle {
 
   private act(f: Fighter, dtMs: number, events: BattleEvent[]): void {
     f.cooldown = Math.max(0, f.cooldown - dtMs);
+    if (f.boss && this.state === 'fighting') this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
     const field = this.cfg.field;
     const target = this.state === 'fighting' || this.state === 'starting' || this.state === 'cleared' ? this.nearestFoe(f) : null;
