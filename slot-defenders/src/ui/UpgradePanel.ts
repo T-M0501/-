@@ -158,7 +158,7 @@ export class UpgradePanel<T extends PanelDef = UpgradeDef & { icon?: string }> {
     for (const r of this.rows) {
       const lv = levelOf(levels, r.def.id);
       const maxed = isMaxed(r.def, levels);
-      setIfChanged(r.title, `${r.def.name}　${lv > 0 ? `${lv}段` : '未強化'}`);
+      setIfChanged(r.title, `${r.def.name}  Lv ${lv}`);
       const d = this.opts.describe;
       setIfChanged(r.effect, lv > 0 ? d(r.def, lv) : `次：${d(r.def, 1)}`);
       setIfChanged(r.buyText, maxed ? '最大' : `${costFor(r.def, lv)}${this.opts.currency}`);
