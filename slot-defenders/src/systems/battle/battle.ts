@@ -207,7 +207,11 @@ export type BattleEvent =
       skillType: SkillDef['type'];
       radius: number;
     }
-  | { type: 'rally'; ms: number; heal: number };
+  | { type: 'rally'; ms: number; heal: number }
+  // 行軍（march.ts）だけで使う
+  | { type: 'relayMoved'; pos: number; m: number }
+  | { type: 'milestone'; m: number }
+  | { type: 'bossDown'; bossType: BossType; m: number };
 
 export type BattleState = 'prep' | 'starting' | 'fighting' | 'cleared' | 'defeated';
 

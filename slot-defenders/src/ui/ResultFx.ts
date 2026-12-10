@@ -28,6 +28,8 @@ export class ResultFx {
     junkPerWall: number,
   ) {
     const G = L.junkGauge;
+    // 防壁を使わない（行軍）ときは、ゲージを出さない
+    if (junkPerWall <= 0) return;
     const label = scene.add
       .text(G.x, G.y, '防壁', { fontFamily: font, fontSize: `${G.fontSize}px`, color: '#d9c7a0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0, 0.5)

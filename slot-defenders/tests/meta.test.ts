@@ -38,10 +38,17 @@ describe('結晶の獲得量', () => {
   });
 
   it('倒したボスの分が足される', () => {
-    const base = gemsFor(cfg, run(10)).total;
-    const r = gemsFor(cfg, run(10, { midBosses: 1, bigBosses: 1 }));
+    const base = gemsFor(cfg, run(10, { manual: true })).total;
+    const r = gemsFor(cfg, run(10, { manual: true, midBosses: 1, bigBosses: 1 }));
     expect(r.boss).toBe(cfg.gems.perMidBoss + cfg.gems.perBigBoss);
     expect(r.total).toBe(base + r.boss);
+  });
+
+  it('倒れて戻ると、自分で帰還したときより少ない（deathRate）', () => {
+    const manual = gemsFor(cfg, run(10, { manual: true, midBosses: 1 })).total;
+    const death = gemsFor(cfg, run(10, { manual: false, midBosses: 1 })).total;
+    expect(death).toBeLessThan(manual);
+    expect(death).toBeCloseTo(manual * cfg.gems.deathRate!, -1);
   });
 });
 

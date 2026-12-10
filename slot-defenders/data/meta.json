@@ -1,7 +1,7 @@
 {
-  "gems": { "floorMult": 1, "floorExponent": 1.4, "perMidBoss": 3, "perBigBoss": 10 },
+  "gems": { "floorMult": 1, "floorExponent": 1.4, "perMidBoss": 3, "perBigBoss": 10, "deathRate": 0.6 },
   "carry": { "baseRate": 0.2, "maxRate": 0.6 },
-  "manualMinFloor": 5,
+  "manualMinFloor": 3,
   "earlyLossFloor": 3,
   "sameFloorStreak": 3,
   "countMilestones": [5, 10, 25, 50],

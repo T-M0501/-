@@ -45,7 +45,8 @@ export interface FieldLayout {
 export interface BattleField {
   laneLeft: number;
   laneRight: number;
-  enemySpawnY: number;
+  /** 敵の出る位置。無ければ戦場は右へ果てしなく続く（行軍） */
+  enemySpawnY?: number;
   baseY: number;
 }
 
@@ -70,6 +71,8 @@ export class FieldView {
   /** 戦場の枠の幅 */
   private readonly W: number;
   private camX = 0;
+  /** 拠点を動かした量（行軍で中継の釜が前へ出る） */
+  private baseOffset = 0;
   private manualUntil = 0;
   private far!: Phaser.GameObjects.TileSprite;
   private farScale = 1;
@@ -94,7 +97,7 @@ export class FieldView {
     private readonly theme: SteamTheme,
   ) {
     this.W = L.viewWidth;
-    this.worldWidth = L.baseX + (field.baseY - field.enemySpawnY) * L.xScale + L.padRight;
+    this.worldWidth = field.enemySpawnY === undefined ? Infinity : L.baseX + (field.baseY - field.enemySpawnY) * L.xScale + L.padRight;
     const cam = scene.cameras.add(L.viewLeft, L.viewTop, L.viewWidth, L.viewHeight);
     // 戦場を先に描き、その上にメインのカメラ（HUD・スロット）を重ねる
     const cams = scene.cameras.cameras;
@@ -140,7 +143,21 @@ export class FieldView {
   }
 
   get baseWorldX(): number {
-    return this.L.baseX;
+    return this.L.baseX + this.baseOffset;
+  }
+
+  /** 拠点（中継の釜）を戦場の worldX の位置へ動かす（行軍） */
+  setBaseX(worldX: number): void {
+    const offset = worldX - this.L.baseX;
+    if (Math.abs(offset - this.baseOffset) < 0.5) return;
+    this.baseOffset = offset;
+    const bi = this.L.baseImage;
+    if (this.baseSprite && bi) this.baseSprite.x = this.L.baseX - bi.rightGap + offset;
+    else {
+      this.baseG.x = offset;
+      this.baseBeam.x = offset;
+    }
+    this.drawBase(this.baseStage < 0 ? 0 : this.baseStage);
   }
 
   /** 道の奥行きの真ん中の高さ */
@@ -159,7 +176,7 @@ export class FieldView {
   update(focusX: number | null): void {
     const L = this.L;
     if (this.scene.time.now >= this.manualUntil) {
-      const target = (focusX ?? L.baseX) - this.W / 2;
+      const target = (focusX ?? this.baseWorldX) - this.W / 2;
       this.camX += (this.clamp(target) - this.camX) * L.follow.lerp;
     }
     this.camX = this.clamp(this.camX);
@@ -181,7 +198,7 @@ export class FieldView {
 
   /** 拠点を写す（出撃した直後など） */
   lookAtBase(holdMs = this.L.follow.manualHoldMs): void {
-    this.camX = this.clamp(this.L.baseX - this.L.baseLookOffset);
+    this.camX = this.clamp(this.baseWorldX - this.L.baseLookOffset);
     this.manualUntil = this.scene.time.now + holdMs;
   }
 

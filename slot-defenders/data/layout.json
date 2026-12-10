@@ -15,7 +15,7 @@
     "cellsY": [[327, 410], [430, 513], [535, 618]],
     "symbolFill": 0.95
   },
-  "buttons": { "height": 80, "width": 180, "y": 610, "autoX": 104, "upgradeX": 296, "upgradeWidth": 180, "spinX": 1166, "spinY": 610, "spinRadius": 56, "spinTeeth": 18, "spinFontSize": 28, "spinTagY": 698, "spinTagWidth": 150, "spinTagHeight": 34, "spinTagFontSize": 20, "betX": 1166, "betY": 504, "betWidth": 210, "betHeight": 64, "betFontSize": 26, "fontSize": 32 },
+  "buttons": { "height": 80, "width": 180, "y": 610, "autoX": 104, "upgradeX": 296, "upgradeWidth": 180, "spinX": 1166, "spinY": 610, "spinRadius": 56, "spinTeeth": 18, "spinFontSize": 28, "spinTagY": 698, "spinTagWidth": 150, "spinTagHeight": 34, "spinTagFontSize": 20, "betX": 1166, "betY": 504, "betWidth": 210, "betHeight": 64, "betFontSize": 26, "relayY": 424, "relayFontSize": 22, "fontSize": 32 },
   "steamUi": { "plate": "0x27221d", "plateHi": "0x4a4036", "brass": "0xc9973f", "brassDark": "0x5e4118", "rivet": "0xe3bb68", "text": "#e9c47c", "textStroke": "#140d07", "textGlint": "#00000000", "lampOn": "0xffa22e", "lampOff": "0x3a2616", "pressPx": 3, "corner": 10, "rim": 5, "rivetRadius": 4 },
   "hud": { "left": 416, "margin": 16, "rowY": 12, "fontSize": 36, "barY": 62, "barWidth": 280, "barHeight": 18, "rightX": 1196, "resultX": 200, "resultY": 524, "resultWidth": 384, "resultFontSize": 18, "bannerY": 330, "bannerFontSize": 44, "centerX": 840, "textWidth": 820 },
   "battleView": { "tierScaleStep": 0.2, "depthHud": 3000, "bossBarWidth": 160, "bossReelSize": 40, "wallDisplayHeight": 190, "wallBarWidth": 120, "wallSpan": 1.3,
