@@ -72,6 +72,13 @@ export function weightedPick(rng: Rng, weights: Record<string, number>): string 
   return entries[entries.length - 1][0];
 }
 
+/** レア役の重みだけを mult 倍にした表（ハズレが減る） */
+export function scaleRare(table: Record<string, number>, rare: ReadonlySet<string>, mult: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, w] of Object.entries(table)) out[id] = rare.has(id) ? Math.round(w * mult) : w;
+  return out;
+}
+
 /** 小役の抽選。重みの合計が denominator に満たない分はハズレ（null） */
 export function drawSmall(rng: Rng, table: Record<string, number>, denominator: number): string | null {
   let x = Math.floor(rng.next() * denominator);
@@ -164,7 +171,8 @@ export class SlotMachine {
     return this.bonusGame !== null;
   }
 
-  beginSpin(rng: Rng): SpinPlan {
+  /** rareMult：レア役の確率を何倍にするか（倍掛け）。増えた分はハズレから取る */
+  beginSpin(rng: Rng, rareMult = 1): SpinPlan {
     const cfg = this.cfg;
     const events: MachineEvent[] = [];
     if (this.bonusGame) {
@@ -173,7 +181,8 @@ export class SlotMachine {
     }
 
     this.gamesSinceBonus++;
-    const small = drawSmall(rng, cfg.smallRoles.normal, cfg.denominator);
+    const table = rareMult === 1 ? cfg.smallRoles.normal : scaleRare(cfg.smallRoles.normal, this.rareRoles, rareMult);
+    const small = drawSmall(rng, table, cfg.denominator);
     const rare = small !== null && this.rareRoles.has(small);
 
     // ボーナスの抽選（小役との重複当選を含む）。持ち越し中は抽選しない

@@ -59,6 +59,7 @@
   "bonus": { "big": { "spins": 20, "coinMult": 2 }, "reg": { "spins": 8, "coinMult": 2 } },
   "timing": { "autoSpinIntervalMs": 1800, "minGameIntervalMs": 3000, "replaySpinIntervalMs": 300, "spinSpeedSymbolsPerSec": 12, "firstAutoStopMs": 900, "autoStopGapMs": 350, "minTravelSymbols": 3, "settleMs": 160 },
   "startCoins": 10,
+  "bets": [ { "id": "x1", "name": "等倍", "costMult": 1, "rareMult": 1 }, { "id": "x2", "name": "倍掛け", "costMult": 2, "rareMult": 1.5 } ],
   "spinCost": { "base": 1, "perSpin": 0.15, "floorGrowth": 0.06, "freeReplay": true, "freeInBonus": true, "rescueWhenNoUnits": true, "rescueInPrep": true, "retryMs": 1500 },
   "stages": {
     "works": { "name": "煤の工房", "image": null, "tint": "0xffffff", "field": { "fog": 0.12, "fogColor": "0xd8d0c0", "glow": "0x000000", "glowAlpha": 0, "farImage": "bg/32_bg_field_far_works.webp" } },

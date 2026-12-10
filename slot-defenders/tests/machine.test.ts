@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import slotData from '../data/slot.json';
 import { createRng, type Rng } from '../src/systems/rng';
-import { drawSmall, SlotMachine, weightedPick, type BonusDef, type LotteryConfig, type MachineEvent } from '../src/systems/slot/machine';
+import { drawSmall, scaleRare, SlotMachine, weightedPick, type BonusDef, type LotteryConfig, type MachineEvent } from '../src/systems/slot/machine';
 
 const lottery = slotData.lottery as unknown as LotteryConfig;
 const bonus = slotData.bonus as Record<'big' | 'reg', BonusDef>;
@@ -200,5 +200,11 @@ describe('モードの持ち時間（modeGames）', () => {
     const m = make();
     m.restore({ ...m.snapshot(), mode: 'super', modeLeft: 3 });
     expect(m.snapshot().modeLeft).toBe(3);
+  });
+});
+
+describe('倍掛け（レア役の確率を上げる）', () => {
+  it('scaleRare はレア役だけを倍にする', () => {
+    expect(scaleRare({ bell: 100, suika: 10 }, new Set(['suika']), 1.5)).toEqual({ bell: 100, suika: 15 });
   });
 });

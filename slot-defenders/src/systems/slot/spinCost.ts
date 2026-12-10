@@ -51,9 +51,9 @@ export interface SpinCharge {
   free: 'replay' | 'bonus' | 'rescue' | null;
 }
 
-/** 次の1回に払うものを決める */
-export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput): SpinCharge {
-  const price = spinPrice(cfg, s.floor, s.paidSpins);
+/** 次の1回に払うものを決める。costMult は賭ける倍率（倍掛けなら2） */
+export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput, costMult = 1): SpinCharge {
+  const price = spinPrice(cfg, s.floor, s.paidSpins) * costMult;
   const free = (reason: SpinCharge['free']): SpinCharge => ({ ok: true, cost: 0, price, counts: false, free: reason });
   if (cfg.freeReplay && s.replay) return free('replay');
   if (cfg.freeInBonus && s.inBonus) return free('bonus');
@@ -61,4 +61,35 @@ export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput): SpinCharge 
   if (cfg.rescueWhenNoUnits && s.allies <= 0) return free('rescue');
   if (cfg.rescueInPrep && s.inPrep) return free('rescue');
   return { ok: false, cost: price, price, counts: false, free: null };
+}
+
+/** 賭け方（等倍・倍掛けなど）。costMult 倍のコインを払うと、レア役の確率が rareMult 倍になる */
+export interface BetLevel {
+  id: string;
+  name: string;
+  costMult: number;
+  rareMult: number;
+}
+
+export interface BetCharge {
+  charge: SpinCharge;
+  /** 実際に使う賭け方の番号 */
+  bet: number;
+  /** 払えなかったので、選んでいたものより低い賭け方になった */
+  fellBack: boolean;
+}
+
+/**
+ * 選んでいる賭け方（wanted）で次の1回に払うものを決める。
+ * 払えなければ低い賭け方へ下げる。無料の回は、再始動なら前の回の賭け方を引き継ぎ、それ以外は等倍（0番）。
+ */
+export function betCharge(cfg: SpinCostConfig, s: SpinChargeInput, bets: readonly BetLevel[], wanted: number, replayBet: number): BetCharge {
+  const want = Math.max(0, Math.min(bets.length - 1, wanted));
+  for (let b = want; b >= 0; b--) {
+    const charge = spinCharge(cfg, s, bets[b].costMult);
+    if (charge.free === 'replay') return { charge, bet: Math.min(replayBet, bets.length - 1), fellBack: false };
+    if (charge.free) return { charge, bet: 0, fellBack: false };
+    if (charge.ok) return { charge, bet: b, fellBack: b < want };
+  }
+  return { charge: spinCharge(cfg, s, bets[want].costMult), bet: want, fellBack: false };
 }

@@ -62,12 +62,13 @@ import { ResultFx } from '../ui/ResultFx';
 import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
-import { spinCharge, type SpinCharge, type SpinCostConfig } from '../systems/slot/spinCost';
+import { betCharge, type BetCharge, type BetLevel, type SpinCostConfig } from '../systems/slot/spinCost';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
 const bonusDefs = slotData.bonus as Record<BonusType, BonusDef>;
 const spinCostCfg = slotData.spinCost as SpinCostConfig & { retryMs: number };
+const bets = slotData.bets as BetLevel[];
 const roleById = new Map(config.roles.map((r) => [r.id, r]));
 const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
 const presentationCfg = presentationData as unknown as PresentationConfig;
@@ -142,6 +143,12 @@ export class PlayScene extends Phaser.Scene {
   private lastReplay = false;
   /** この階層で払って回した回数（値段が上がっていく） */
   private paidSpins = 0;
+  /** 選んでいる賭け方（bets の番号。0 が等倍） */
+  private bet = 0;
+  /** 前の回の賭け方（再始動の次の回は、これを引き継ぐ） */
+  private lastBet = 0;
+  private betLabel!: Phaser.GameObjects.Text;
+  private betBg!: Phaser.GameObjects.Rectangle;
   /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
   private forcedEffects: string[] = [];
   private forcedRoles: string[] = [];
@@ -214,6 +221,8 @@ export class PlayScene extends Phaser.Scene {
     this.plan = null;
     this.lastReplay = false;
     this.paidSpins = 0;
+    this.bet = 0;
+    this.lastBet = 0;
 
     this.createMachineAndReels();
     this.createHud();
@@ -489,6 +498,10 @@ export class PlayScene extends Phaser.Scene {
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
     this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton(), b.spinWidth, b.spinY, b.spinHeight).text;
+    // 賭け方の切り替え（等倍 → 倍掛け → 等倍…）
+    const bet = make(b.betX, 0x2b2620, () => this.cycleBet(), b.betWidth, b.betY, b.betHeight);
+    this.betBg = bet.bg;
+    this.betLabel = bet.text;
     const up = make(
       b.upgradeX,
       0x3a2f24,
@@ -507,8 +520,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /** 次の1回に払うもの */
-  private nextCharge(): SpinCharge {
-    return spinCharge(spinCostCfg, {
+  private nextCharge(): BetCharge {
+    return betCharge(spinCostCfg, {
       // 画面を作っている途中（戦場がまだ無い）でも呼ばれる
       floor: this.battle?.floor ?? 1,
       paidSpins: this.paidSpins,
@@ -517,20 +530,30 @@ export class PlayScene extends Phaser.Scene {
       inBonus: this.machine?.inBonus ?? false,
       allies: this.battle?.allyCount ?? 0,
       inPrep: this.battle?.inPrep ?? true,
-    });
+    }, bets, this.bet, this.lastBet);
   }
 
   private refreshButtons(): void {
     this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
     this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
+    const bl = bets[this.bet];
+    this.betLabel.setText(bl.costMult > 1 ? `${bl.name} ON` : `${bets[Math.min(1, bets.length - 1)].name} OFF`);
+    const betColor = bl.costMult > 1 ? 0x7a3a10 : 0x2b2620;
+    if (this.betBg.fillColor !== betColor) this.betBg.setFillStyle(betColor, 0.92);
     if (this.spinning) this.spinLabel.setText('ストップ');
     else {
-      const c = this.nextCharge();
+      const c = this.nextCharge().charge;
       const price = c.free ? '無料' : `${c.price} コイン`;
       this.spinLabel.setText(`${this.spinQueued ? '待機…' : 'スピン'}\n${price}`);
       const color = c.ok ? '#fff2d0' : '#ff8a70';
       if (this.spinLabel.style.color !== color) this.spinLabel.setColor(color);
     }
+  }
+
+  private cycleBet(): void {
+    this.bet = (this.bet + 1) % bets.length;
+    sfx.play('button');
+    this.refreshButtons();
   }
 
   private toggleAuto(): void {
@@ -574,7 +597,8 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     // 1回ごとにコインを払う（同じ階層で回すほど高くなる）
-    const charge = this.nextCharge();
+    const bc = this.nextCharge();
+    const charge = bc.charge;
     if (!charge.ok) {
       this.showResultNote(`コインが足りない（${charge.price} コイン）`);
       // オートは、コインがたまるのを待って、もう一度試す
@@ -588,8 +612,14 @@ export class PlayScene extends Phaser.Scene {
       this.refreshButtons();
       return;
     }
+    if (bc.fellBack) {
+      // 倍掛けを払えないときは、等倍に戻して回す
+      this.bet = bc.bet;
+      this.showResultNote(`コインが足りないので${bets[bc.bet].name}に戻した`);
+    }
     this.coins -= charge.cost;
     if (charge.counts) this.paidSpins++;
+    this.lastBet = bc.bet;
     this.lastSpinAt = this.time.now;
     sfx.play('lever');
     this.autoTimer?.remove();
@@ -599,7 +629,7 @@ export class PlayScene extends Phaser.Scene {
     this.manualStop = false;
     this.decided = this.reels.map(() => null);
     this.rareGlow = this.reels.map(() => null);
-    this.plan = this.machine.beginSpin(this.rng);
+    this.plan = this.machine.beginSpin(this.rng, bets[bc.bet].rareMult);
     const forcedRole = this.forcedRoles.shift();
     if (forcedRole) this.plan = { ...this.plan, small: forcedRole, target: forcedRole };
     this.handleMachineEvents(this.plan.events);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { spinCharge, spinPrice, type SpinCostConfig } from '../src/systems/slot/spinCost';
+import { betCharge, spinCharge, spinPrice, type SpinCostConfig } from '../src/systems/slot/spinCost';
 
 const cfg: SpinCostConfig = { base: 2, perSpin: 0.5, floorGrowth: 0.1, freeReplay: true, freeInBonus: true, rescueWhenNoUnits: true, rescueInPrep: true };
 const base = { floor: 1, paidSpins: 0, coins: 100, replay: false, inBonus: false, allies: 3, inPrep: false };
@@ -29,5 +29,25 @@ describe('spinCharge', () => {
     expect(spinCharge(cfg, { ...base, coins: 1, allies: 0 })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
     expect(spinCharge(cfg, { ...base, coins: 1, inPrep: true })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
     expect(spinCharge({ ...cfg, rescueWhenNoUnits: false }, { ...base, coins: 1, allies: 0 }).ok).toBe(false);
+  });
+});
+
+describe('betCharge（倍掛け）', () => {
+  const bets = [
+    { id: 'x1', name: '等倍', costMult: 1, rareMult: 1 },
+    { id: 'x2', name: '倍掛け', costMult: 2, rareMult: 1.5 },
+  ];
+  it('倍掛けは2倍払う', () => {
+    expect(betCharge(cfg, base, bets, 1, 0)).toEqual({ charge: expect.objectContaining({ cost: 4, ok: true }), bet: 1, fellBack: false });
+  });
+  it('払えなければ等倍に下げる', () => {
+    expect(betCharge(cfg, { ...base, coins: 3 }, bets, 1, 0)).toMatchObject({ charge: { cost: 2, ok: true }, bet: 0, fellBack: true });
+  });
+  it('再始動の次は前の賭け方を引き継ぎ、助けの無料は等倍', () => {
+    expect(betCharge(cfg, { ...base, replay: true }, bets, 0, 1)).toMatchObject({ charge: { cost: 0 }, bet: 1 });
+    expect(betCharge(cfg, { ...base, coins: 0, inPrep: true }, bets, 1, 0)).toMatchObject({ charge: { cost: 0, free: 'rescue' }, bet: 0 });
+  });
+  it('等倍でも払えなければ回せない', () => {
+    expect(betCharge(cfg, { ...base, coins: 1 }, bets, 1, 0)).toMatchObject({ charge: { ok: false }, bet: 1 });
   });
 });
