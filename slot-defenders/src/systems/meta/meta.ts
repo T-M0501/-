@@ -161,6 +161,7 @@ export function combineModifiers(run: Modifiers, meta: MetaModifiers, unitIds: r
     autoTimeMult: run.autoTimeMult,
     rankChance: run.rankChance,
     prepSpinsBonus: run.prepSpinsBonus,
+    skillMult: run.skillMult,
   };
 }
 

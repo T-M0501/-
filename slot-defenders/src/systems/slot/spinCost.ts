@@ -12,6 +12,8 @@ export interface SpinCostConfig {
   floorGrowth: number;
   /** 金貨が足りず、戦場に味方が1体もいないときは無料で回せる（詰まないように） */
   rescueWhenNoUnits: boolean;
+  /** 戦闘中の回転（技が出る）：1回の値段（階層の倍率を掛ける。回しても上がらない、回数の制限なし） */
+  battle: { base: number; autoReserve: number };
 }
 
 /** 階層による倍率。値段だけでなく、スロットや敵で入る金貨にも掛ける */
@@ -34,6 +36,8 @@ export interface SpinChargeInput {
   coins: number;
   /** 戦場にいる味方の数 */
   allies: number;
+  /** 戦闘中か（戦闘中は技の回転：値段は一定、回数の制限なし） */
+  battle?: boolean;
 }
 
 export interface SpinCharge {
@@ -51,9 +55,29 @@ export interface SpinCharge {
 
 /** 次の1回に払うものを決める */
 export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput): SpinCharge {
+  if (s.battle) {
+    const price = battleSpinPrice(cfg, s.floor);
+    const ok = s.coins >= price;
+    return { ok, cost: price, price, reason: ok ? null : 'noCoins', rescue: false };
+  }
   const price = spinPrice(cfg, s.floor, s.used);
   if (s.left <= 0) return { ok: false, cost: price, price, reason: 'noSpins', rescue: false };
   if (s.coins >= price) return { ok: true, cost: price, price, reason: null, rescue: false };
   if (cfg.rescueWhenNoUnits && s.allies <= 0) return { ok: true, cost: 0, price, reason: null, rescue: true };
   return { ok: false, cost: price, price, reason: 'noCoins', rescue: false };
+}
+
+/** 戦闘中の1回の値段 */
+export function battleSpinPrice(cfg: SpinCostConfig, floor: number): number {
+  return Math.max(1, Math.round(cfg.battle.base * floorCoinScale(cfg, floor)));
+}
+
+/**
+ * オートが戦闘中に回してよいか：払ったあとも、次の階層の準備の最初の autoReserve 回分の金貨が残るときだけ
+ * （技で使い切って、準備で回せなくならないように）
+ */
+export function autoMayBattleSpin(cfg: SpinCostConfig, floor: number, coins: number): boolean {
+  let keep = 0;
+  for (let i = 0; i < cfg.battle.autoReserve; i++) keep += spinPrice(cfg, floor + 1, i);
+  return coins - battleSpinPrice(cfg, floor) >= keep;
 }

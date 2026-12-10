@@ -9,6 +9,7 @@
     {"id": "base_hp", "kind": "baseHp", "name": "拠点の装甲", "baseCost": 30, "costGrowth": 1.4, "maxLevel": 40, "valuePerLevel": 40, "icon": "machine"},
     {"id": "auto_speed", "kind": "autoSpeed", "name": "オートの速さ", "baseCost": 50, "costGrowth": 1.6, "maxLevel": 8, "valuePerLevel": 0.9, "icon": "sym_gear"},
     {"id": "rank_chance", "kind": "rankChance", "name": "鋳型の精度", "baseCost": 40, "costGrowth": 1.6, "maxLevel": 10, "valuePerLevel": 0.04, "icon": "sym_hammer"},
-    {"id": "prep_spins", "kind": "prepSpins", "name": "準備の延長", "baseCost": 80, "costGrowth": 2.2, "maxLevel": 3, "valuePerLevel": 1, "icon": "sym_propeller"}
+    {"id": "prep_spins", "kind": "prepSpins", "name": "準備の延長", "baseCost": 80, "costGrowth": 2.2, "maxLevel": 3, "valuePerLevel": 1, "icon": "sym_propeller"},
+    {"id": "skill_power", "kind": "skillPower", "name": "技の威力", "baseCost": 30, "costGrowth": 1.5, "maxLevel": 20, "valuePerLevel": 0.2, "icon": "sym_lightning"}
   ]
 }

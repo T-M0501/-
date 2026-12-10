@@ -51,7 +51,7 @@ import { ResultFx } from '../ui/ResultFx';
 import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
-import { floorCoinScale, spinCharge, type SpinCharge, type SpinCostConfig } from '../systems/slot/spinCost';
+import { autoMayBattleSpin, floorCoinScale, spinCharge, type SpinCharge, type SpinCostConfig } from '../systems/slot/spinCost';
 import { FONT, FONT_DISPLAY } from '../ui/font';
 import { LeverSwitch, PlateButton, SpinButton, type SteamTheme } from '../ui/SteamUi';
 
@@ -62,6 +62,8 @@ const presentationCfg = presentationData as unknown as PresentationConfig;
 interface BonusFxLook {
   title: string;
   sub: string;
+  /** 戦闘中の回転で出たときの小見出し */
+  battleSub?: string;
   color: string;
   stroke: string;
   glow: string;
@@ -87,6 +89,9 @@ function stageForFloor(floor: number, bigBoss: boolean): string {
 }
 const symbols = symbolData.symbols as SymbolDef[];
 const units = unitData.units as (UnitDef & { displayHeight: number })[];
+const battleCfg = battleData as BattleConfig;
+/** 戦闘の速さ（battle.json の speed） */
+const battleSpeed = battleCfg.speed ?? 1;
 const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
 const unitById = new Map(units.map((u) => [u.id, u]));
 const enemyById = new Map(enemies.map((e) => [e.id, e]));
@@ -147,6 +152,8 @@ export class PlayScene extends Phaser.Scene {
   private noticeLamp!: Phaser.GameObjects.Arc;
   /** この階層で回した回数（値段が上がっていく） */
   private spinsUsed = 0;
+  /** 今の回転を始めたのが準備中（ユニットが出る）か戦闘中（技が出る）か */
+  private spinPhase: 'prep' | 'battle' = 'prep';
   /** 出撃（準備を終えて戦闘を始める）ボタン */
   private goBtn!: PlateButton;
   /** 回し終えたあと、戦闘を始める予約 */
@@ -389,8 +396,10 @@ export class PlayScene extends Phaser.Scene {
     const step = Math.min(dt, 100);
     for (const r of this.reels) r.update(step);
     // 転生に向かっている間は、戦場を止める
-    const events = this.rebirthing ? [] : this.battle.step(step);
+    const events = this.rebirthing ? [] : this.battle.step(step * battleSpeed);
     this.handleBattleEvents(events);
+    // オートの戦闘中：金貨が入って回せるようになったら、すぐ次を回す
+    if (this.auto && !this.spinning && !this.autoTimer && !this.spinQueued && !this.battle.inPrep && this.battle.fighting) this.autoNext();
     this.playBattleSounds(events);
     this.battleView.sync(this.battle.fighters, step);
     this.battleView.playEvents(events);
@@ -521,6 +530,7 @@ export class PlayScene extends Phaser.Scene {
       left: b ? (b.inPrep ? b.prepLeft : 0) : 1,
       coins: this.coins,
       allies: b?.allyCount ?? 0,
+      battle: !!b && !b.inPrep,
     });
   }
 
@@ -530,8 +540,11 @@ export class PlayScene extends Phaser.Scene {
     this.goBtn?.container.setVisible(prep && !this.spinning);
     if (this.spinning) this.spinBtn.setLabel('止める');
     else if (!prep) {
-      this.spinBtn.setLabel('戦闘中');
-      this.spinBtn.setPrice('準備で回す', false);
+      // 戦闘中は技の回転（値段は一定、回数の制限なし）
+      const c = this.nextCharge();
+      const can = this.battle.fighting;
+      this.spinBtn.setLabel(!can ? '待機' : this.spinQueued ? '待機' : '回す');
+      this.spinBtn.setPrice(can ? `技 1回 ${c.price}枚` : '次の階層へ', can && c.ok);
     } else {
       const c = this.nextCharge();
       this.spinBtn.setLabel(this.spinQueued ? '待機' : '回す');
@@ -556,7 +569,11 @@ export class PlayScene extends Phaser.Scene {
   /** オートの次の一手：回せるなら回し、回せなければ出撃する */
   private autoNext(): void {
     if (!this.auto || this.spinning || this.rebirthing) return;
-    if (!this.battle.inPrep) return;
+    if (!this.battle.inPrep) {
+      // 戦闘中：次の準備の分の金貨を残して、技を回し続ける
+      if (this.battle.fighting && this.nextCharge().ok && autoMayBattleSpin(spinCostCfg, this.battle.floor, this.coins)) this.spin();
+      return;
+    }
     if (this.nextCharge().ok) this.spin();
     else this.startBattle();
   }
@@ -586,10 +603,7 @@ export class PlayScene extends Phaser.Scene {
 
   private spin(): void {
     if (this.spinning || this.rebirthing || this.reels.some((r) => !r.isIdle)) return;
-    if (!this.battle.inPrep) {
-      this.showResultNote('戦闘中は回せない（次の階層の準備で回す）');
-      return;
-    }
+    if (!this.battle.inPrep && !this.battle.fighting) return;
     // ウェイト：前の回から minGameIntervalMs たつまでは回らない（叩いておけば、明けたときに回る）
     const wait = this.lastSpinAt + slotData.timing.minGameIntervalMs - this.time.now;
     if (wait > 0) {
@@ -605,13 +619,22 @@ export class PlayScene extends Phaser.Scene {
     // 1回ごとに金貨を払う（同じ階層で回すほど高くなる）
     const charge = this.nextCharge();
     if (!charge.ok) {
-      this.showResultNote(charge.reason === 'noSpins' ? 'この階層はもう回せない。出撃しよう' : `金貨が足りない（1回 ${charge.price}枚）。出撃しよう`);
+      this.showResultNote(
+        charge.reason === 'noSpins'
+          ? 'この階層はもう回せない。出撃しよう'
+          : this.battle.inPrep
+            ? `金貨が足りない（1回 ${charge.price}枚）。出撃しよう`
+            : `金貨が足りない（技 1回 ${charge.price}枚）`,
+      );
       this.refreshButtons();
       return;
     }
     this.coins -= charge.cost;
-    this.spinsUsed++;
-    this.battle.usePrepSpin();
+    this.spinPhase = this.battle.inPrep ? 'prep' : 'battle';
+    if (this.spinPhase === 'prep') {
+      this.spinsUsed++;
+      this.battle.usePrepSpin();
+    }
     this.lastSpinAt = this.time.now;
     sfx.play('lever');
     this.spinBtn.turn();
@@ -691,7 +714,7 @@ export class PlayScene extends Phaser.Scene {
     const effect = forced ? (presentationCfg.effects.find((e) => e.id === forced) ?? null) : pickEffect(presentationCfg, situationOf(result), this.rng);
     if (effect) this.playEffect(effect);
     this.refreshButtons();
-    if (this.battle.inPrep && this.battle.prepLeft === 0) {
+    if (this.spinPhase === 'prep' && this.battle.inPrep && this.battle.prepLeft === 0) {
       // 回数を使い切ったら、少し待って出撃
       this.battleTimer = this.time.delayedCall(slotData.timing.autoBattleDelayMs, () => {
         this.battleTimer = null;
@@ -734,17 +757,23 @@ export class PlayScene extends Phaser.Scene {
       this.fx.fly(cellCenter(reel, row), this.fx.junkTarget, 'junk', orb++, () => this.fx.setJunk(this.battle.junk));
     }
 
+    const inBattle = this.spinPhase === 'battle';
     // 大当たりと7の線は、画面いっぱいで祝う
     if (result.jackpot) {
       sfx.playJingle('jackpot');
-      this.celebrate('jackpot');
+      this.celebrate('jackpot', inBattle ? bonusFx.jackpot.battleSub : undefined);
       this.say('bigStart');
     } else if (result.wildLines > 0) {
       sfx.playJingle('wild');
-      this.celebrate('wild');
-    } else if (result.lineWins.length >= 2) {
+      this.celebrate('wild', inBattle ? bonusFx.wild.battleSub : undefined);
+    } else if (result.lineWins.length >= 2 && !inBattle) {
       this.fx.showRole(`${result.lineWins.length}本 揃い！`, '#bfe4ff');
       sfx.play('rare');
+    }
+
+    if (inBattle) {
+      this.applyBattleResult(result, coins, cellCenter, orb);
+      return;
     }
 
     // ユニット：種類ごとに1体。揃った線の本数でランクが上がる。大当たりは試作型
@@ -795,15 +824,7 @@ export class PlayScene extends Phaser.Scene {
     if (summons.length === 0) lines.push('揃わず');
     if (coins > 0) lines.push(`金貨 +${coins}`);
     // ガラクタが溜まると、防壁を積む
-    if (result.junk > 0) this.battle.addJunk(result.junk);
-
-    // 歯車で、ボスのリールを止める（ボスの階層の準備中なら、出てきたときに効く）
-    const jam = result.grid.flat().reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
-    if (jam > 0 && this.battle.jamBoss(jam) > 0) {
-      this.say('firstJam');
-      sfx.play('jam');
-      lines.push(`ボスのリールを ${this.battle.reservedJams || jam} 列止める`);
-    }
+    this.applyJunkAndJam(result, lines);
 
     if (merged.length + absorbed.length > 0) this.say('firstMerge');
     if (this.battle.inPrep && this.battle.prepLeft === 0) lines.push('回数を使い切った');
@@ -816,13 +837,77 @@ export class PlayScene extends Phaser.Scene {
     if (this.spinCount >= 3 && !this.auto) this.say('autoHint');
   }
 
+  /** ガラクタは防壁に、歯車はボスのリールを止める（準備・戦闘で共通） */
+  private applyJunkAndJam(result: SpinResult, lines: string[]): void {
+    if (result.junk > 0) this.battle.addJunk(result.junk);
+    // ボスの階層の準備中なら、出てきたときに効く
+    const jam = result.grid.flat().reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
+    if (jam > 0 && this.battle.jamBoss(jam) > 0) {
+      this.say('firstJam');
+      sfx.play('jam');
+      lines.push(`ボスのリールを ${this.battle.reservedJams || jam} 列止める`);
+    }
+  }
+
+  /**
+   * 戦闘中の回転：揃った図柄のユニットが技を撃つ（ユニットは増えない）。
+   * 7の線は味方全員の攻撃を上げる。大当たりは全種類の技を大きく
+   */
+  private applyBattleResult(
+    result: SpinResult,
+    coins: number,
+    cellCenter: (reel: number, row: number) => { x: number; y: number },
+    orbStart: number,
+  ): void {
+    let orb = orbStart;
+    const sk = battleCfg.skills!;
+    const power = this.modifiers.skillMult;
+    const casts: { unit: string; lines: number; mult: number }[] = result.summons.map((x) => ({ unit: x.unit, lines: x.lines, mult: 1 }));
+    if (result.jackpot) {
+      // 大当たり：全種類の技を jackpotMult 倍で
+      for (const u of units) {
+        const c = casts.find((x) => x.unit === u.id);
+        if (c) c.mult = sk.jackpotMult;
+        else casts.push({ unit: u.id, lines: 1, mult: sk.jackpotMult });
+      }
+    }
+    const names: string[] = [];
+    casts.forEach((c, i) => {
+      // 技は少しずつずらして撃つ（重なると見えにくい）
+      this.time.delayedCall(i * 220, () => this.battle.castSkill(c.unit, c.lines, power * c.mult));
+      const def = unitById.get(c.unit);
+      const skillName = def?.skill?.name ?? c.unit;
+      names.push(c.lines >= 2 ? `${skillName}×${c.lines}` : skillName);
+      const sym = symbols.find((x) => x.unit === c.unit)?.id;
+      const win = result.lineWins.find((w) => w.symbol === sym);
+      if (win) {
+        const [reel, row] = config.lines[win.line][1];
+        this.fx.fly(cellCenter(reel, row), layout.resultFx.unitTarget, 'unit', orb++);
+      }
+    });
+    if (result.wildLines > 0 || result.jackpot) this.battle.rally(result.jackpot ? 2 : result.wildLines);
+    if (casts.length > 0 && !result.jackpot && result.wildLines === 0) {
+      this.fx.showRole(names.length === 1 ? `${names[0]}！` : `${names.length}連の技！`, '#ffd36b');
+      sfx.play(casts.length >= 2 ? 'rare' : 'win');
+    }
+
+    const lines: string[] = [];
+    if (names.length > 0) lines.push('技：' + names.join('・'));
+    if (result.wildLines > 0 || result.jackpot) lines.push('全軍の攻撃が上がった');
+    if (casts.length === 0) lines.push('揃わず');
+    if (coins > 0) lines.push(`金貨 +${coins}`);
+    this.applyJunkAndJam(result, lines);
+    this.resultText.setText(lines.join('　'));
+    if (casts.length > 0) this.say('firstSkill');
+  }
+
   private flashCell(rect: Phaser.Geom.Rectangle): void {
     const g = this.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height).setStrokeStyle(5, 0xffd34d).setDepth(HUD_DEPTH);
     this.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: 900, repeat: 1, onComplete: () => g.destroy() });
   }
 
   /** 大当たり・7の線の祝い：白い光 → 揺れ → 光の筋の上に題字が飛びこむ → 金貨が降る */
-  private celebrate(type: CelebrateKind): void {
+  private celebrate(type: CelebrateKind, subOverride?: string): void {
     const c = bonusFx[type];
     const W = layout.gameWidth;
     const H = layout.gameHeight;
@@ -856,7 +941,7 @@ export class PlayScene extends Phaser.Scene {
       .setScale(3)
       .setAlpha(0);
     const sub = this.add
-      .text(W / 2, H / 2 + c.titleSize * 0.55, c.sub, { fontFamily: FONT_DISPLAY, fontSize: `${c.subSize}px`, color: '#fff4d6', stroke: '#000', strokeThickness: 8 })
+      .text(W / 2, H / 2 + c.titleSize * 0.55, subOverride ?? c.sub, { fontFamily: FONT_DISPLAY, fontSize: `${c.subSize}px`, color: '#fff4d6', stroke: '#000', strokeThickness: 8 })
       .setOrigin(0.5)
       .setDepth(depth + 1)
       .setAlpha(0);
@@ -1038,7 +1123,11 @@ export class PlayScene extends Phaser.Scene {
           sfx.play('strike');
           break;
         case 'heal':
+        case 'rally':
           sfx.play('heal');
+          break;
+        case 'skill':
+          sfx.play(e.kind === 'spider_tank' || e.kind === 'heavy_mech' ? 'explode' : e.kind === 'tesla' ? 'strike' : 'cannon');
           break;
         case 'wallBuilt':
           sfx.play('wall');
@@ -1331,6 +1420,6 @@ export class PlayScene extends Phaser.Scene {
     const prep = b.inPrep ? '準備中　' : '';
     this.unitText.setText(`${prep}ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
     const stageName = stageDefs[this.stage]?.name ?? '';
-    this.slotInfoText.setText(b.inPrep ? `${stageName}　あと ${b.prepLeft} 回まわせる` : `${stageName}　戦闘中`);
+    this.slotInfoText.setText(b.inPrep ? `${stageName}　あと ${b.prepLeft} 回まわせる` : `${stageName}　戦闘中：回すと技`);
   }
 }

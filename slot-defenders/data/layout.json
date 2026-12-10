@@ -29,15 +29,15 @@
       "shake": { "cannon": [70, 0.003], "swing": [50, 0.002], "boss": [140, 0.007], "bossDeath": [450, 0.014], "bonus": [380, 0.008] },
       "maxParticles": 180
     } },
-  "upgradePanel": { "top": 240, "bottom": 704, "left": 16, "right": 1264, "columns": 2, "columnGap": 16, "titleHeight": 64, "rowHeight": 80, "iconSize": 56, "buyWidth": 180, "buyHeight": 68, "fontSize": 28 },
+  "upgradePanel": { "top": 236, "bottom": 706, "left": 16, "right": 1264, "columns": 2, "columnGap": 16, "titleHeight": 56, "rowHeight": 68, "iconSize": 50, "buyWidth": 180, "buyHeight": 58, "fontSize": 26 },
   "dialogue": { "left": 412, "top": 98, "width": 856, "height": 132 },
   "slotInfo": { "x": 196, "y": 123, "fontSize": 22 },
   "noticeLamp": { "x": 80, "y": 46, "radius": 26, "color": "0xff5a2a" },
   "cutin": { "y": 360, "width": 1280, "durationMs": 1300, "alpha": 0.85 },
   "bonusFx": {
-    "jackpot": { "title": "大当たり", "sub": "九つ揃い", "color": "#ffd34d", "stroke": "#4a2200", "glow": "0xffc640", "rays": "0xffd860", "flash": [255, 240, 190],
+    "jackpot": { "title": "大当たり", "sub": "九つ揃い", "battleSub": "全軍の大技", "color": "#ffd34d", "stroke": "#4a2200", "glow": "0xffc640", "rays": "0xffd860", "flash": [255, 240, 190],
       "shake": [900, 0.012], "titleSize": 170, "subSize": 44, "holdMs": 1500, "coins": 70, "coinMs": 1800, "rayCount": 18, "rayAlpha": 0.28 },
-    "wild": { "title": "七揃い", "sub": "ランク上昇", "color": "#9fe8e0", "stroke": "#06302c", "glow": "0x60e0d0", "rays": "0x90fff0", "flash": [200, 255, 245],
+    "wild": { "title": "七揃い", "sub": "ランク上昇", "battleSub": "全軍 攻撃上昇", "color": "#9fe8e0", "stroke": "#06302c", "glow": "0x60e0d0", "rays": "0x90fff0", "flash": [200, 255, 245],
       "shake": [500, 0.008], "titleSize": 120, "subSize": 36, "holdMs": 1100, "coins": 25, "coinMs": 1000, "rayCount": 12, "rayAlpha": 0.18 },
     "windowGlowAlpha": 0.2, "windowPulseMs": 520, "frameWidth": 6, "pad": 10, "depthOver": 9
   },
@@ -54,7 +54,7 @@
     "camButtons": { "y": 676, "width": 130, "height": 70, "baseX": 480, "frontX": 990, "fontSize": 24 }
   },
   "resultFx": {
-    "rareFrame": { "pulses": 3, "ms": 520, "colors": { "gear": "0xff9a50", "lightning": "0x8fd8ff", "hammer": "0xffd34d", "cannon": "0xffb060" } }, "flyMs": 520, "stagger": 90, "orbRadius": 9, "arcHeight": 90, "colors": { "unit": "0xbfe4ff", "coin": "0xffd34d", "junk": "0xb08850", "jam": "0x7ff0ff" }, "unitTarget": { "x": 450, "y": 520 }, "role": { "x": 196, "y": 300, "fontSize": 52 }, "junkGauge": { "x": 660, "y": 32, "size": 22, "gap": 6, "fontSize": 22 } },
+    "rareFrame": { "pulses": 3, "ms": 520, "colors": { "gear": "0xff9a50", "lightning": "0x8fd8ff", "hammer": "0xffd34d", "cannon": "0xffb060" } }, "flyMs": 520, "stagger": 90, "orbRadius": 9, "arcHeight": 90, "colors": { "unit": "0xbfe4ff", "coin": "0xffd34d", "junk": "0xb08850", "jam": "0x7ff0ff" }, "unitTarget": { "x": 450, "y": 520 }, "role": { "x": 196, "y": 300, "fontSize": 52, "maxWidth": 370 }, "junkGauge": { "x": 660, "y": 32, "size": 22, "gap": 6, "fontSize": 22 } },
   "menu": { "button": { "x": 1240, "y": 40, "size": 68, "fontSize": 38 }, "panel": { "width": 1040, "height": 560 }, "rowHeight": 86, "rowWidth": 400, "fontSize": 30, "confirmMs": 3000, "volumeStep": 0.1 },
   "rewind": { "delayMs": 1600, "fadeMs": 500, "spinMs": 1100, "clockRadius": 150 },
   "shop": {

@@ -20,16 +20,16 @@
   "wildLineCoins": 20,
   "jackpotCoins": 150,
   "timing": {
-    "autoSpinIntervalMs": 900,
-    "minGameIntervalMs": 1200,
-    "spinSpeedSymbolsPerSec": 12,
+    "autoSpinIntervalMs": 450,
+    "minGameIntervalMs": 700,
+    "spinSpeedSymbolsPerSec": 16,
     "fastForwardOverSymbols": 4,
     "fastForwardMult": 4,
-    "firstAutoStopMs": 900,
-    "autoStopGapMs": 350,
+    "firstAutoStopMs": 550,
+    "autoStopGapMs": 200,
     "minTravelSymbols": 3,
-    "settleMs": 160,
-    "autoBattleDelayMs": 900
+    "settleMs": 120,
+    "autoBattleDelayMs": 500
   },
   "startCoins": 80,
   "spinCost": {
@@ -37,7 +37,8 @@
     "base": 10,
     "perSpin": 0.5,
     "floorGrowth": 0.06,
-    "rescueWhenNoUnits": true
+    "rescueWhenNoUnits": true,
+    "battle": { "_note": "戦闘中の回転（技）。値段は一定（階層の倍率だけ）。オートは次の準備の最初の autoReserve 回分を残す", "base": 4, "autoReserve": 2 }
   },
   "stageCycle": ["works", "steam", "furnace", "prelude"],
   "floorsPerStage": 5,

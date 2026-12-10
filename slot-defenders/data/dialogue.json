@@ -39,6 +39,7 @@
     { "id": "g01", "trigger": "midBossStart", "speaker": "gatan", "once": false, "text": "まもなく、定刻列車がまいります。\n拠点ごと、お下がりください。" },
     { "id": "t26", "trigger": "midBossFirst", "speaker": "teko", "once": true, "text": "下がるもんか！ 見な、あいつの頭。\nリールだ。この子の真似をしてる。" },
     { "id": "t27", "trigger": "midBossFirst", "speaker": "teko", "once": true, "text": "7が3つそろうと必殺技が来る。\n準備で歯車を出せば、列が止まる！" },
+    { "id": "t77", "trigger": "firstSkill", "speaker": "teko", "once": true, "text": "戦いの最中に回すと、技が出る。\n揃った図柄の子が、撃ってくれるよ。" },
     { "id": "t28", "trigger": "firstJam", "speaker": "teko", "once": true, "text": "歯車で、あっちを止めたよ！\n真似っこは、本物に弱いのさ。" },
     { "id": "g02", "trigger": "bossSpecial", "speaker": "gatan", "once": false, "text": "定刻どおり、発車いたします！\nお足もとにご注意ください！" },
     { "id": "g03", "trigger": "midBossDefeat", "speaker": "gatan", "once": false, "text": "ち、遅延……三分の遅延……\nまた始末書だ……！" },
