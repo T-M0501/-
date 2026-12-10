@@ -146,8 +146,11 @@ describe('永久強化', () => {
   it('天井は短くなるが、下限より短くならない', () => {
     const m1 = metaModifiers(cfg, { [def('ceiling').id]: 1 });
     expect(ceilingFor(cfg, 700, m1)).toBe(700 - def('ceiling').valuePerLevel);
+    // レベルは上限までしか効かない。元の天井が短いときは、下限で止まる
     const m9 = metaModifiers(cfg, { [def('ceiling').id]: 99 });
-    expect(ceilingFor(cfg, 700, m9)).toBe(cfg.minCeilingSpins);
+    const maxCut = def('ceiling').valuePerLevel * def('ceiling').maxLevel;
+    expect(ceilingFor(cfg, 700, m9)).toBe(Math.max(cfg.minCeilingSpins, 700 - maxCut));
+    expect(ceilingFor(cfg, cfg.minCeilingSpins + 10, m9)).toBe(cfg.minCeilingSpins);
   });
 
   it('開始階層は最高階層まで。ボスの階層なら1つ手前', () => {
