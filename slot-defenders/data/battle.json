@@ -12,6 +12,7 @@
   "prep": { "spins": 3 },
   "deploy": { "prepChance": 1, "battleChance": 0.25 },
   "standBack": { "rangeFactor": 0.5, "max": 110 },
+  "formation": { "front": 0, "mid": 60, "back": 120 },
   "unitAggroRange": 260,
   "tierMultiplier": [1, 1, 1.8, 3, 5],
   "proto": { "regenPerSec": 0.02, "auraAtk": 0.1 },

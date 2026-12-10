@@ -195,3 +195,32 @@ describe('毎階層の準備', () => {
     expect(f!.y).toBeLessThan(waiting);
   });
 });
+
+describe('立ち位置（前衛・中衛・後衛）', () => {
+  const noDeployRoll = { ...cfg, deploy: undefined } as BattleConfig;
+  it('後衛は前衛より前に出ない', () => {
+    const b = new Battle(noDeployRoll, units, enemies, createRng(2), 1);
+    b.deploy('heavy_mech', 1);
+    b.deploy('spider_tank', 1);
+    for (let t = 0; t < 20000; t += 50) {
+      b.step(50);
+      const front = b.fighters.find((f) => f.side === 'ally' && f.kind === 'heavy_mech' && f.hp > 0);
+      const back = b.fighters.find((f) => f.side === 'ally' && f.kind === 'spider_tank' && f.hp > 0);
+      if (!front || !back) break;
+      // 1歩ぶんの遅れは許す
+      expect(back.y).toBeGreaterThanOrEqual(Math.min(cfg.field.baseY, front.y + cfg.formation!.back) - back.speed * 0.05 - 1);
+    }
+  });
+  it('射程の長いユニットは、敵に近づかれると下がる', () => {
+    const b = new Battle(noDeployRoll, units, enemies, createRng(3), 1);
+    const tank = (b.deploy('spider_tank', 1) as { fighter: { y: number; x: number } }).fighter;
+    const foe = (b.deploy('heavy_mech', 1) as { fighter: { side: string; y: number; x: number } }).fighter;
+    tank.y = 300;
+    foe.side = 'enemy';
+    foe.x = tank.x;
+    foe.y = 260; // 射程230の6割（138）より近い
+    const before = tank.y;
+    b.step(100);
+    expect(tank.y).toBeGreaterThan(before);
+  });
+});

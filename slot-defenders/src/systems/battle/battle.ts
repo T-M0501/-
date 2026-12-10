@@ -12,9 +12,16 @@ export interface CombatStats {
   splash: number;
 }
 
+/** ユニットの立ち位置。front は前に出て敵を止める、mid と back は前衛の後ろから撃つ */
+export type UnitLine = 'front' | 'mid' | 'back';
+
 export interface UnitDef extends CombatStats {
   id: string;
   name: string;
+  /** 立ち位置（省略すると front と同じ動き） */
+  line?: UnitLine;
+  /** 敵が射程のこの割合より近づいたら、下がって間合いを取る（0 や省略なら下がらない） */
+  keepAway?: number;
 }
 
 export interface EnemyDef extends CombatStats {
@@ -70,6 +77,8 @@ export interface BattleConfig {
   field: { laneLeft: number; laneRight: number; enemySpawnY: number; baseY: number; rallyY: number; advanceY?: number };
   /** 射程の長いユニットは、射程 × rangeFactor（最大 max）だけ後ろに立つ */
   standBack?: { rangeFactor: number; max: number };
+  /** 立ち位置ごとに、いちばん前の前衛からどれだけ後ろにいるか（y の差）。前衛がいなければ制限しない */
+  formation?: Record<UnitLine, number>;
   /** 毎階層の準備：spins 回まわすまで敵が来ない（PlayScene が enablePrep で有効にする） */
   prep?: { spins: number };
   /** スロットの出目でユニットが出る確率（準備中／戦闘中） */
@@ -739,12 +748,18 @@ export class Battle {
       return;
     }
 
+    const style = f.side === 'ally' ? this.unitStyle(f.kind) : null;
     if (target) {
       if (target.dist <= f.range) {
         if (f.cooldown <= 0) this.attack(f, target.foe, events);
+        // 射程の長いユニットは、敵に近づかれたら下がって間合いを取る
+        if (style && style.keepAway > 0 && target.dist < f.range * style.keepAway) {
+          f.y = Math.min(field.baseY, f.y + step);
+        }
       } else {
         this.moveToward(f, target.foe.x, target.foe.y, Math.min(step, target.dist - f.range * 0.9));
       }
+      if (style) this.keepFormation(f, style.line, step);
       return;
     }
 
@@ -761,9 +776,37 @@ export class Battle {
       // 味方は、戦闘中は前へ進み、それ以外は待機線で待つ。射程の長いユニットほど後ろに立つ
       const line = this.state === 'fighting' ? (field.advanceY ?? field.rallyY) : field.rallyY;
       const sb = this.cfg.standBack;
-      const back = sb ? Math.min(f.range * sb.rangeFactor, sb.max) : 0;
+      const fm = this.cfg.formation;
+      const back = fm && style ? fm[style.line] : sb ? Math.min(f.range * sb.rangeFactor, sb.max) : 0;
       this.moveToward(f, f.x, Math.min(field.baseY, line + back), step);
+      if (style) this.keepFormation(f, style.line, step);
     }
+  }
+
+  /** ユニットの立ち位置と、下がる間合い */
+  private unitStyle(kind: string): { line: UnitLine; keepAway: number } {
+    const def = this.units.find((u) => u.id === kind);
+    return { line: def?.line ?? 'front', keepAway: def?.keepAway ?? 0 };
+  }
+
+  /** いちばん前にいる前衛の位置（前衛がいなければ null） */
+  private frontLineY(): number | null {
+    let y: number | null = null;
+    for (const o of this.fighters) {
+      if (o.side !== 'ally' || o.wall || o.hp <= 0 || this.unitStyle(o.kind).line !== 'front') continue;
+      if (y === null || o.y < y) y = o.y;
+    }
+    return y;
+  }
+
+  /** 中衛・後衛は、前衛より前に出ない（出ていたら少しずつ下がる） */
+  private keepFormation(f: Fighter, line: UnitLine, step: number): void {
+    const fm = this.cfg.formation;
+    if (!fm || line === 'front') return;
+    const front = this.frontLineY();
+    if (front === null) return;
+    const limit = Math.min(this.cfg.field.baseY, front + fm[line]);
+    if (f.y < limit) f.y = Math.min(limit, f.y + step);
   }
 
   /** 試作型が戦場にいれば、味方の攻撃が上がる */
