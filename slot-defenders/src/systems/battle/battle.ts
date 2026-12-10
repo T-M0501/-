@@ -81,8 +81,10 @@ export interface BattleConfig {
   formation?: Record<UnitLine, number>;
   /** 毎階層の準備：spins 回まわすまで敵が来ない（PlayScene が enablePrep で有効にする） */
   prep?: { spins: number };
-  /** スロットの出目でユニットが出る確率（準備中／戦闘中） */
-  deploy?: { prepChance: number; battleChance: number };
+  /** 満員のときの吸収：格を上げられないときに、体力と攻撃を何割ふやすか */
+  absorb: { statBonus: number };
+  /** 階層をクリアしたときの金貨（深い階層ほど増える：PlayScene が floorCoinScale を掛ける） */
+  clearCoins?: number;
   baseHp: number;
   maxUnits: number;
   unitAggroRange: number;
@@ -134,6 +136,8 @@ export interface Fighter {
   boss?: BossState;
   /** ガラクタの防壁（動かず攻撃もしない。敵の行く手をふさぐ） */
   wall?: true;
+  /** 吸収でふえた体力・攻撃の倍率（セーブ用） */
+  boost?: number;
 }
 
 export type BattleEvent =
@@ -156,15 +160,19 @@ export type BattleEvent =
   | { type: 'wallBuilt'; x: number; y: number; hp: number; maxHp: number; repaired: boolean }
   | { type: 'prepStart'; floor: number; spins: number }
   | { type: 'prepEnd'; floor: number }
-  | { type: 'merge'; id: number; tier: number };
+  | { type: 'merge'; id: number; tier: number }
+  | { type: 'absorb'; id: number };
 
 export type BattleState = 'prep' | 'starting' | 'fighting' | 'cleared' | 'defeated';
 
-/** スロットの出目でユニットを出した結果。merged：満員なので同じユニットを格上げした */
+/**
+ * スロットの出目でユニットを出した結果。
+ * merged：満員なので、同じ種類のユニットが吸収して格が上がった ／ absorbed：吸収して体力と攻撃がふえた（格は上がらない）
+ */
 export type DeployResult =
   | { kind: 'spawned'; fighter: Fighter }
   | { kind: 'merged'; fighter: Fighter }
-  | { kind: 'missed' }
+  | { kind: 'absorbed'; fighter: Fighter }
   | { kind: 'full' };
 
 /** 階層ごとの敵の数 */
@@ -234,6 +242,8 @@ export class Battle {
   prepLeft = 0;
   /** この階層のボスがまだ出ていない */
   private bossPending: BossType | null = null;
+  /** 準備中に取っておいた、ボスのリールを止める列の数 */
+  reservedJams = 0;
   /** ボスに負けて、1つ前の階層を周回している */
   private farmingFlag = false;
   /** 次の敗北をボスの失敗として扱うか（その階層の開始時に決める） */
@@ -391,6 +401,12 @@ export class Battle {
    */
   jamBoss(n: number): number {
     const b = this.boss;
+    // ボスがまだ出ていないボスの階層（準備中）なら、出てきたときに止める列として取っておく
+    if (!b?.boss && this.bossCfg && this.isBossFloorNow && this.bossPending && n > 0) {
+      const before = this.reservedJams;
+      this.reservedJams = Math.min(this.bossCfg.maxJams, before + n);
+      return this.reservedJams - before;
+    }
     if (!b?.boss || !this.bossCfg || n <= 0) return 0;
     const before = b.boss.jams;
     b.boss.jams = Math.min(this.bossCfg.maxJams, before + n);
@@ -460,48 +476,81 @@ export class Battle {
     return this.state === 'prep';
   }
 
-  /** 準備の1回を使う。使い切ったら戦闘を始める。残りの回数を返す */
+  /** 準備の1回を使う。残りの回数を返す（使い切っても、戦闘は startBattle で始める） */
   usePrepSpin(): number {
     if (this.state !== 'prep') return 0;
     this.prepLeft = Math.max(0, this.prepLeft - 1);
-    if (this.prepLeft === 0) {
-      this.state = 'starting';
-      this.stateTimer = this.cfg.floor.startDelayMs;
-      this.pending.push({ type: 'prepEnd', floor: this.floor });
-    }
     return this.prepLeft;
   }
 
+  /** 準備を終えて戦闘を始める（残りの回数は消える） */
+  startBattle(): boolean {
+    if (this.state !== 'prep') return false;
+    this.prepLeft = 0;
+    this.state = 'starting';
+    this.stateTimer = this.cfg.floor.startDelayMs;
+    this.pending.push({ type: 'prepEnd', floor: this.floor });
+    return true;
+  }
+
   private enterPrep(): void {
-    // ユニットは階層ごとに作り直す（防壁は残す）
-    this.fighters = this.fighters.filter((f) => f.side === 'ally' && f.wall);
+    // ユニットは次の階層へ持ち越し、傷は治す（敵は片付ける）
+    this.fighters = this.fighters.filter((f) => f.side === 'ally');
+    for (const f of this.fighters) f.hp = f.maxHp;
     this.state = 'prep';
     this.prepLeft = this.prepSpins;
     this.pending.push({ type: 'prepStart', floor: this.floor, spins: this.prepSpins });
   }
 
   /**
-   * スロットの出目でユニットを出す。準備中は prepChance、それ以外は battleChance の確率で出る。
-   * 満員なら、同じ種類でいちばん格の低いユニットを1段上げる（上げられなければ full）
+   * スロットの出目でユニットを出す。満員なら吸収する：
+   * 同じ種類がいれば、いちばん格の低いものが吸収し、出たユニットの格が同じか上なら格が1つ上がる（上げられなければ強くなる）。
+   * 同じ種類がいなければ、いちばん弱いユニットが吸収して強くなる。外れの回が無駄にならないように
    */
   deploy(unitId: string, tier: number): DeployResult {
     if (this.state === 'defeated') return { kind: 'full' };
-    const d = this.cfg.deploy;
-    const chance = d ? (this.state === 'prep' ? d.prepChance : d.battleChance) : 1;
-    if (chance < 1 && !this.rng.chance(chance)) return { kind: 'missed' };
     if (this.allyCount < this.maxUnits) {
       const f = this.spawnUnitNow(unitId, tier);
       return f ? { kind: 'spawned', fighter: f } : { kind: 'full' };
     }
-    const maxTier = Math.min(this.maxTier, this.cfg.tierMultiplier.length - 1);
-    const same = this.fighters
-      .filter((f) => f.side === 'ally' && !f.wall && f.kind === unitId && f.tier < maxTier)
-      .sort((a, b) => a.tier - b.tier);
-    const f = same[0];
-    if (!f) return { kind: 'full' };
-    this.setTier(f, Math.min(maxTier, f.tier + 1));
-    this.pending.push({ type: 'merge', id: f.id, tier: f.tier });
-    return { kind: 'merged', fighter: f };
+    const top = this.cfg.tierMultiplier.length - 1;
+    const allies = this.fighters.filter((f) => f.side === 'ally' && !f.wall);
+    const same = allies.filter((f) => f.kind === unitId).sort((a, b) => a.tier - b.tier);
+    const target = same[0] ?? allies.sort((a, b) => a.maxHp * a.atk - b.maxHp * b.atk)[0];
+    if (!target) return { kind: 'full' };
+    // 格の上限は、試作の許可（maxTier）か、出てきたユニットの格（大当たりは上限を超える）の高いほう
+    const cap = Math.min(top, Math.max(this.maxTier, tier));
+    if (same[0] && tier >= target.tier && target.tier < cap) {
+      this.setTier(target, target.tier + 1);
+      this.pending.push({ type: 'merge', id: target.id, tier: target.tier });
+      return { kind: 'merged', fighter: target };
+    }
+    const k = 1 + this.cfg.absorb.statBonus * ((this.cfg.tierMultiplier[tier] ?? 1) / (this.cfg.tierMultiplier[target.tier] ?? 1));
+    target.maxHp *= k;
+    target.atk *= k;
+    target.hp = target.maxHp;
+    target.boost = (target.boost ?? 1) * k;
+    this.pending.push({ type: 'absorb', id: target.id });
+    return { kind: 'absorbed', fighter: target };
+  }
+
+  /** 残っているユニット（セーブ用） */
+  exportAllies(): { kind: string; tier: number; boost: number }[] {
+    return this.fighters.filter((f) => f.side === 'ally' && !f.wall).map((f) => ({ kind: f.kind, tier: f.tier, boost: f.boost ?? 1 }));
+  }
+
+  /** セーブから、残っていたユニットを戻す（最大ユニット数まで） */
+  restoreAllies(list: readonly { kind: string; tier: number; boost: number }[]): void {
+    for (const a of list) {
+      if (this.allyCount >= this.maxUnits) break;
+      if (!this.units.some((u) => u.id === a.kind)) continue;
+      const f = this.spawnUnitNow(a.kind, a.tier);
+      if (!f || a.boost === 1) continue;
+      f.maxHp *= a.boost;
+      f.atk *= a.boost;
+      f.hp = f.maxHp;
+      f.boost = a.boost;
+    }
   }
 
   /** 格を変える。体力と攻撃は格の倍率に合わせ、体力は満タンにする */
@@ -521,6 +570,7 @@ export class Battle {
     const bossType = this.bossCfg ? bossTypeForFloor(this.bossCfg, floor) : null;
     this.isBossFloorNow = bossType !== null;
     this.bossPending = bossType;
+    this.reservedJams = 0;
     const count = enemyCountForFloor(this.cfg, floor);
     this.toSpawn = bossType && this.bossCfg ? Math.round(count * this.bossCfg.minionRatio) : count;
     this.spawnTimer = 0;
@@ -648,7 +698,8 @@ export class Battle {
       y: def.spawnY ?? this.cfg.field.enemySpawnY,
     });
     f.x = (this.cfg.field.laneLeft + this.cfg.field.laneRight) / 2;
-    f.boss = { def, phase: 'wait', timer: def.reel.spinIntervalMs, symbols: [], jams: 0 };
+    f.boss = { def, phase: 'wait', timer: def.reel.spinIntervalMs, symbols: [], jams: this.reservedJams };
+    this.reservedJams = 0;
     this.fighters.push(f);
     events.push({ type: 'spawn', fighter: f });
     events.push({ type: 'bossSpawn', id: f.id, bossType: type, name: def.name });

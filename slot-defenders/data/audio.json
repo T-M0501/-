@@ -14,7 +14,7 @@
       "orb": { "minIntervalMs": 60 },
       "baseHit": { "minIntervalMs": 250 },
       "notice": { "important": true, "duck": 0.5 },
-      "bonus": { "important": true, "duck": 0.7 },
+      "battle": { "important": true, "duck": 0.7 },
       "bossSpecial": { "important": true, "duck": 0.5 },
       "strike": { "important": true, "duck": 0.4 },
       "defeat": { "important": true, "duck": 0.6 },
@@ -65,7 +65,7 @@
     "tempo": 92,
     "root": 110,
     "drum": {"kick": 0.5, "snare": 0.18, "hat": 0.05, "crash": 0.16},
-    "normal": {
+    "prep": {
       "chords": [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [-5, -1, 2], [0, 3, 7], [-4, 0, 3], [-2, 2, 5], [-5, -1, 2]],
       "bass": [0, null, 0, null, 12, null, 0, null, -4, null, -4, null, 8, null, -4, null, -2, null, -2, null, 10, null, -2, null, -5, null, -5, null, 7, null, -5, null],
       "bassGain": 0.13,
@@ -84,7 +84,7 @@
       "hat": "xxxxxxxx",
       "drumMult": 0.7
     },
-    "bonus": {
+    "battle": {
       "tempoMult": 1.3,
       "chords": [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [7, 11, 14]],
       "bass": [0, 0, 12, 0, 0, 0, 12, 0, -3, -3, 9, -3, -3, -3, 9, -3, 5, 5, 17, 5, 5, 5, 17, 5, 7, 7, 19, 7, 7, 7, 19, 7],
@@ -104,7 +104,7 @@
       "hat": "-x-x-x-o",
       "drumMult": 0.9
     },
-    "big": {
+    "boss": {
       "tempoMult": 1.55,
       "chords": [[0, 4, 7], [-4, 0, 3], [-2, 2, 5], [0, 4, 7], [0, 4, 7], [-4, 0, 3], [-2, 2, 5], [-5, -1, 2]],
       "bass": [0, 0, 0, 12, 0, 0, 12, 0, -4, -4, -4, 8, -4, -4, 8, -4, -2, -2, -2, 10, -2, -2, 10, -2, 0, 0, 0, 12, 0, 0, 12, 0, 0, 0, 0, 12, 0, 0, 12, 0, -4, -4, -4, 8, -4, -4, 8, -4, -2, -2, -2, 10, -2, -2, 10, -2, -5, -5, -5, 7, -5, -5, 7, -5],
@@ -127,8 +127,8 @@
     }
   },
   "jingles": {
-    "_note": "ボーナスが始まるときの曲。notes は [半音（null は休み）, 拍]。drums は [拍, 種類]。鳴っている間はBGMを止める",
-    "big": { "tempo": 150, "root": 220,
+    "_note": "大当たり（jackpot）と7の線（wild）の曲。notes は [半音（null は休み）, 拍]。drums は [拍, 種類]。鳴っている間はBGMを止める",
+    "boss": { "tempo": 150, "root": 220,
       "voices": [
         {"wave": "sawtooth", "gain": 0.13, "filter": 3200, "notes": [[12, 0.33], [12, 0.33], [12, 0.34], [16, 0.5], [19, 0.5], [24, 1.5], [20, 0.5], [22, 0.5], [24, 2.5]]},
         {"wave": "square", "gain": 0.07, "filter": 2400, "notes": [[4, 0.33], [4, 0.33], [4, 0.34], [12, 0.5], [16, 0.5], [19, 1.5], [15, 0.5], [17, 0.5], [16, 2.5]]},
@@ -136,7 +136,7 @@
       ],
       "drums": [[0, "crash"], [0, "kick"], [0.33, "snare"], [0.66, "snare"], [1, "kick"], [2, "kick"], [3, "kick"], [3.5, "snare"], [3.75, "snare"], [4, "snare"], [4.25, "snare"], [4.5, "crash"], [4.5, "kick"]]
     },
-    "reg": { "tempo": 160, "root": 220,
+    "wild": { "tempo": 160, "root": 220,
       "voices": [
         {"wave": "square", "gain": 0.1, "filter": 2800, "notes": [[7, 0.5], [12, 0.5], [16, 0.5], [19, 1.5]]},
         {"wave": "triangle", "gain": 0.2, "filter": 900, "notes": [[-12, 1], [-5, 0.5], [-12, 1.5]]}

@@ -2,18 +2,15 @@ import { describe, expect, it } from 'vitest';
 import battleData from '../data/battle.json';
 import enemyData from '../data/enemies.json';
 import presentationData from '../data/presentations.json';
-import slotData from '../data/slot.json';
 import unitData from '../data/units.json';
 import { Battle, type BattleConfig, type BattleEvent, type EnemyDef, type UnitDef } from '../src/systems/battle/battle';
 import { createRng } from '../src/systems/rng';
-import { SlotMachine, type BonusDef, type LotteryConfig, type SpinPlan } from '../src/systems/slot/machine';
 import { pickEffect, situationOf, SITUATIONS, type PresentationConfig } from '../src/systems/slot/presentation';
 
 const cfg = battleData as BattleConfig;
 const units = unitData.units as UnitDef[];
 const enemies = enemyData.enemies as EnemyDef[];
 const pres = presentationData as unknown as PresentationConfig;
-const rare = new Set(slotData.roles.filter((r) => (r as { rare?: boolean }).rare).map((r) => r.id));
 
 function run(b: Battle, ms: number, dt = 50): BattleEvent[] {
   const all: BattleEvent[] = [];
@@ -114,56 +111,35 @@ describe('ガラクタの防壁', () => {
 });
 
 describe('演出の抽選', () => {
-  const plan = (p: Partial<SpinPlan>): SpinPlan => ({ small: null, target: null, events: [], ...p });
-
-  it('状況：ボーナスが当たった回 > レア役 > 小役 > ハズレ。ボーナス中は別', () => {
-    expect(situationOf(plan({ small: 'suika', events: [{ type: 'flag', bonus: 'big', withRole: 'suika' }] }), false, rare)).toBe('bonus');
-    expect(situationOf(plan({ small: 'suika' }), false, rare)).toBe('rare');
-    expect(situationOf(plan({ small: 'bell' }), false, rare)).toBe('small');
-    expect(situationOf(plan({}), false, rare)).toBe('hazure');
-    expect(situationOf(plan({}), true, rare)).toBe('bonusGame');
+  const res = (lines: number, wildLines = 0, jackpot: string | null = null) => ({
+    lineWins: Array.from({ length: lines }, (_, i) => ({ line: i, symbol: 'gun' })),
+    wildLines,
+    jackpot,
   });
 
-  it('データ：どの状況にも、選ばれうる演出がある。確率は0〜1', () => {
+  it('状況：大当たり・7の線 > 2本以上 > 1本 > 揃わず', () => {
+    expect(situationOf(res(8, 0, 'gun'))).toBe('bonus');
+    expect(situationOf(res(1, 1))).toBe('bonus');
+    expect(situationOf(res(2))).toBe('rare');
+    expect(situationOf(res(1))).toBe('small');
+    expect(situationOf(res(0))).toBe('hazure');
+  });
+
+  it('データ：確率は0〜1で、起きうる状況には選ばれうる演出がある', () => {
     for (const s of SITUATIONS) {
       expect(pres.fireChance[s]).toBeGreaterThanOrEqual(0);
       expect(pres.fireChance[s]).toBeLessThanOrEqual(1);
-      expect(pres.effects.some((e) => e.weights[s] > 0)).toBe(true);
+      if (pres.fireChance[s] > 0) expect(pres.effects.some((e) => e.weights[s] > 0)).toBe(true);
     }
   });
 
-  it('手で回すと演出が起きやすい', () => {
-    const count = (manual: boolean) => {
+  it('良い出目ほど演出が起きやすい', () => {
+    const count = (s: 'hazure' | 'rare') => {
       const rng = createRng(3);
       let n = 0;
-      for (let i = 0; i < 20000; i++) if (pickEffect(pres, 'hazure', manual, rng)) n++;
+      for (let i = 0; i < 20000; i++) if (pickEffect(pres, s, rng)) n++;
       return n;
     };
-    expect(count(true)).toBeGreaterThan(count(false) * 1.3);
-  });
-
-  it('期待度：定刻警報・援軍は、出たらボーナスの見込みが高い（長く回して数える）', () => {
-    const m = new SlotMachine(slotData.lottery as unknown as LotteryConfig, slotData.bonus as Record<'big' | 'reg', BonusDef>, rare, {
-      big: 'big',
-      reg: 'reg',
-    });
-    const rng = createRng(99);
-    const seen: Record<string, { all: number; bonus: number }> = {};
-    for (let i = 0; i < 200000; i++) {
-      const inBonus = m.inBonus;
-      const p = m.beginSpin(rng);
-      const s = situationOf(p, inBonus, rare);
-      const e = pickEffect(pres, s, false, rng);
-      if (e && s !== 'bonusGame') {
-        seen[e.id] ??= { all: 0, bonus: 0 };
-        seen[e.id].all++;
-        if (s === 'bonus') seen[e.id].bonus++;
-      }
-      m.endSpin(rng, !inBonus && m.carried && m.noticed && p.small === null ? m.carried : null);
-    }
-    const rate = (id: string) => seen[id].bonus / seen[id].all;
-    expect(rate('warning')).toBeGreaterThan(0.3);
-    expect(rate('cutin')).toBeGreaterThan(rate('steam'));
-    expect(rate('whisper')).toBeLessThan(0.15);
+    expect(count('rare')).toBeGreaterThan(count('hazure') * 3);
   });
 });

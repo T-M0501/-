@@ -6,7 +6,6 @@ import {
   buyMeta,
   canRebirthManually,
   carriedCoins,
-  ceilingFor,
   combineModifiers,
   gemsFor,
   greetingTrigger,
@@ -143,14 +142,9 @@ describe('永久強化', () => {
     expect(carriedCoins(m, 100)).toBe(Math.floor(100 * cfg.carry.maxRate));
   });
 
-  it('天井は短くなるが、下限より短くならない', () => {
-    const m1 = metaModifiers(cfg, { [def('ceiling').id]: 1 });
-    expect(ceilingFor(cfg, 700, m1)).toBe(700 - def('ceiling').valuePerLevel);
-    // レベルは上限までしか効かない。元の天井が短いときは、下限で止まる
-    const m9 = metaModifiers(cfg, { [def('ceiling').id]: 99 });
-    const maxCut = def('ceiling').valuePerLevel * def('ceiling').maxLevel;
-    expect(ceilingFor(cfg, 700, m9)).toBe(Math.max(cfg.minCeilingSpins, 700 - maxCut));
-    expect(ceilingFor(cfg, cfg.minCeilingSpins + 10, m9)).toBe(cfg.minCeilingSpins);
+  it('予備の燃料：1階層で回せる回数がふえる（上限のレベルまで）', () => {
+    expect(metaModifiers(cfg, { [def('spins').id]: 2 }).spinsBonus).toBe(2 * def('spins').valuePerLevel);
+    expect(metaModifiers(cfg, { [def('spins').id]: 99 }).spinsBonus).toBe(def('spins').maxLevel * def('spins').valuePerLevel);
   });
 
   it('開始階層は最高階層まで。ボスの階層なら1つ手前', () => {

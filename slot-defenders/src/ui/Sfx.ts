@@ -53,7 +53,8 @@ interface Jingle {
   drums: [number, DrumKind][];
 }
 
-export type BgmMode = 'normal' | 'bonus' | 'big';
+/** prep：準備（回す）／ battle：戦闘 ／ boss：ボスの階層の戦闘 */
+export type BgmMode = 'prep' | 'battle' | 'boss';
 
 const recipes = audioData.sfx as Record<string, Recipe>;
 const bgmCfg = audioData.bgm as unknown as { tempo: number; root: number; drum: Record<DrumKind, number> } & Record<BgmMode, BgmPattern>;
@@ -67,7 +68,7 @@ class Sfx {
   private readonly mixer = new Mixer(audioData.mixer as MixerConfig);
   private vol = { sfx: audioData.defaults.sfx, bgm: audioData.defaults.bgm };
   private bgmOn = false;
-  private bgmMode: BgmMode = 'normal';
+  private bgmMode: BgmMode = 'prep';
   /** ジングルが鳴り終わるまでBGMを止める（AudioContext の時刻） */
   private holdUntil = 0;
   private nextNote = 0;
@@ -221,7 +222,7 @@ class Sfx {
     this.step = 0;
   }
 
-  /** ボーナスの始まりの曲。鳴っている間はBGMを止め、終わったら頭から続ける */
+  /** 大当たりなどの曲。鳴っている間はBGMを止め、終わったら頭から続ける */
   playJingle(id: string): void {
     const j = jingles[id];
     const ctx = this.ctx;

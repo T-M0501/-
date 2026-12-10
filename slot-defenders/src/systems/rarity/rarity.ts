@@ -5,25 +5,23 @@ import type { Rng } from '../rng';
 export interface RarityConfig {
   names: string[];
   colors: string[];
-  /** 役が無いとき（ハズレ）のランク */
-  noRoleRank: number;
-  /** 内部抽選の役 → 最低のランク */
-  roleRank: Record<string, number>;
-  /** ボーナス中の最低のランク */
-  bonusGameRank: Record<string, number>;
-  /** 中段に同じ図柄が n 個そろったときに足すランク（添字が個数） */
-  matchBonus: number[];
+  /** 同じユニットの線が n 本揃ったときのランク（添字が本数。表より多ければ最後の値） */
+  rankByLines: number[];
+  /** 7だけの線が揃った回は、出るユニットのランクを足す */
+  wildLineRankBonus: number;
+  /** 大当たりのユニットのランク（「試作の許可」の上限を超えてよい） */
+  jackpotRank: number;
   /** 永久強化なしで出せる最高のランク */
   baseMaxRank: number;
 }
 
 export interface RankInput {
-  /** この回の内部抽選の役（無ければ null） */
-  role: string | null;
-  /** ボーナス中なら種類 */
-  bonusGame: string | null;
-  /** 中段にそろった数（1〜3） */
-  count: number;
+  /** その図柄の線が何本揃ったか */
+  lines: number;
+  /** 7だけで揃った線の数 */
+  wildLines: number;
+  /** 大当たり（9マス全部）か */
+  jackpot: boolean;
   /** 出せる最高のランク */
   maxRank: number;
   /** ランクがもう1つ上がる確率（金貨の強化） */
@@ -32,11 +30,12 @@ export interface RankInput {
 
 /** 出撃するユニットのランクを決める */
 export function rankFor(cfg: RarityConfig, input: RankInput, rng: Rng): number {
-  const byRole = input.role ? (cfg.roleRank[input.role] ?? cfg.noRoleRank) : cfg.noRoleRank;
-  const byBonus = input.bonusGame ? (cfg.bonusGameRank[input.bonusGame] ?? 1) : 1;
-  let rank = Math.max(byRole, byBonus) + (cfg.matchBonus[input.count] ?? 0);
+  const top = cfg.names.length - 1;
+  if (input.jackpot) return Math.min(top, cfg.jackpotRank);
+  const table = cfg.rankByLines;
+  let rank = table[Math.min(input.lines, table.length - 1)] + (input.wildLines > 0 ? cfg.wildLineRankBonus : 0);
   if (input.upChance > 0 && rng.chance(input.upChance)) rank++;
-  return Math.max(1, Math.min(input.maxRank, rank));
+  return Math.max(1, Math.min(input.maxRank, top, rank));
 }
 
 /** 「★2 改良型」のような表示 */

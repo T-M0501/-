@@ -1,50 +1,99 @@
 {
-  "fireChance": { "hazure": 0.03, "small": 0.03, "rare": 0.35, "bonus": 0.75, "bonusGame": 0.15 },
-  "manualChanceMult": 1.5,
-  "preview": {
-    "weakRare": ["cherry_weak", "suika"],
-    "strongRare": ["cherry_strong", "chance", "strong_bell"],
-    "weights": {
-      "none": { "none": 92, "blue": 6, "green": 2 },
-      "weakRare": { "none": 35, "blue": 40, "green": 22, "red": 3 },
-      "strongRare": { "none": 15, "blue": 20, "green": 35, "red": 30 },
-      "bonus": { "none": 10, "blue": 15, "green": 25, "red": 50 },
-      "gold": { "gold": 1 }
-    },
-    "look": {
-      "blue": { "color": "0x4aa8ff", "whistles": 0 },
-      "green": { "color": "0x4dff8a", "whistles": 1 },
-      "red": { "color": "0xff3a2a", "whistles": 2 },
-      "gold": { "color": "0xffd040", "whistles": 3 }
-    },
-    "glowAlpha": 0.32, "frameWidth": 8, "pulseMs": 340, "whistleGapMs": 260, "pad": 10
+  "fireChance": {
+    "hazure": 0.02,
+    "small": 0.03,
+    "rare": 0.2,
+    "bonus": 0.6
   },
-  "images": { "cutin": "effects/21_effect_cutin_heavy_mech.webp", "warning": "effects/22_effect_warning_corridor.webp" },
+  "images": {
+    "cutin": "effects/21_effect_cutin_heavy_mech.webp",
+    "warning": "effects/22_effect_warning_corridor.webp"
+  },
   "effects": [
     {
-      "id": "thunder", "name": "雷雲", "banner": "雷雲！ 落雷", "color": "#cfe6ff",
-      "weights": { "hazure": 2, "small": 2, "rare": 30, "bonus": 25, "bonusGame": 4 },
-      "event": { "type": "strike", "fraction": 0.35, "bossFraction": 0.06 }
+      "id": "thunder",
+      "name": "雷雲",
+      "banner": "雷雲！ 落雷",
+      "color": "#cfe6ff",
+      "weights": {
+        "hazure": 0,
+        "small": 0,
+        "rare": 0,
+        "bonus": 0
+      },
+      "event": {
+        "type": "strike",
+        "fraction": 0.35,
+        "bossFraction": 0.06
+      },
+      "_note": "準備中（敵がいない）にしか回さないので、今は出ない。TODO(仕様未定)：戦闘の始めに落とす形にするか"
     },
     {
-      "id": "cutin", "name": "援軍", "banner": "援軍！ 重装機兵", "color": "#ffd34d", "image": "cutin",
-      "weights": { "hazure": 1, "small": 2, "rare": 15, "bonus": 30, "bonusGame": 3 },
-      "event": { "type": "reinforcement", "unit": "heavy_mech", "tier": 3 }
+      "id": "cutin",
+      "name": "援軍",
+      "banner": "援軍！ 重装機兵",
+      "color": "#ffd34d",
+      "image": "cutin",
+      "weights": {
+        "hazure": 1,
+        "small": 2,
+        "rare": 15,
+        "bonus": 30
+      },
+      "event": {
+        "type": "reinforcement",
+        "unit": "heavy_mech",
+        "tier": 3
+      }
     },
     {
-      "id": "warning", "name": "定刻警報", "banner": "定刻警報！ 敵の増援", "color": "#ff7a5c", "image": "warning",
-      "weights": { "hazure": 1, "small": 1, "rare": 5, "bonus": 30, "bonusGame": 0 },
-      "event": { "type": "enemyReinforce", "count": 3 }
+      "id": "warning",
+      "name": "定刻警報",
+      "banner": "定刻警報！ 敵の増援",
+      "color": "#ff7a5c",
+      "image": "warning",
+      "weights": {
+        "hazure": 1,
+        "small": 1,
+        "rare": 5,
+        "bonus": 30
+      },
+      "event": {
+        "type": "enemyReinforce",
+        "count": 3
+      }
     },
     {
-      "id": "steam", "name": "蒸気の恵み", "banner": "蒸気の恵み 回復", "color": "#bff0e8",
-      "weights": { "hazure": 6, "small": 6, "rare": 10, "bonus": 8, "bonusGame": 3 },
-      "event": { "type": "heal", "allyFraction": 0.5, "baseFraction": 0.05 }
+      "id": "steam",
+      "name": "蒸気の恵み",
+      "banner": "蒸気の恵み 回復",
+      "color": "#bff0e8",
+      "weights": {
+        "hazure": 6,
+        "small": 6,
+        "rare": 10,
+        "bonus": 8
+      },
+      "event": {
+        "type": "heal",
+        "allyFraction": 0.5,
+        "baseFraction": 0.05
+      }
     },
     {
-      "id": "whisper", "name": "ナナツのささやき", "banner": "……しゅっ？", "color": "#ffe9b8",
-      "weights": { "hazure": 10, "small": 8, "rare": 5, "bonus": 7, "bonusGame": 0 },
-      "event": { "type": "none" }
+      "id": "whisper",
+      "name": "ナナツのささやき",
+      "banner": "……しゅっ？",
+      "color": "#ffe9b8",
+      "weights": {
+        "hazure": 10,
+        "small": 8,
+        "rare": 5,
+        "bonus": 7
+      },
+      "event": {
+        "type": "none"
+      }
     }
   ]
 }

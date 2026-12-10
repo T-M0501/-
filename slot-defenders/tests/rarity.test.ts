@@ -11,27 +11,22 @@ const cfg = rarityData as RarityConfig;
 const bcfg = battleData as BattleConfig;
 const units = unitData.units as UnitDef[];
 const enemies = enemyData.enemies as EnemyDef[];
-const base = { role: null, bonusGame: null, count: 1, maxRank: 4, upChance: 0 };
+const base = { lines: 1, wildLines: 0, jackpot: false, maxRank: 4, upChance: 0 };
 
 describe('ユニットのランク', () => {
-  it('ハズレで1つだけなら★1', () => {
-    expect(rankFor(cfg, base, createRng(1))).toBe(1);
+  it('線1本なら★1。本数がふえるほど上がる', () => {
+    const r = (lines: number) => rankFor(cfg, { ...base, lines }, createRng(1));
+    expect(r(1)).toBe(1);
+    expect(r(2)).toBe(cfg.rankByLines[2]);
+    expect(r(3)).toBe(cfg.rankByLines[3]);
+    expect(r(8)).toBe(cfg.rankByLines[cfg.rankByLines.length - 1]);
   });
-  it('珍しい役ほど、ボーナスほど高い', () => {
-    const r = (role: string) => rankFor(cfg, { ...base, role }, createRng(1));
-    expect(r('cherry_weak')).toBeGreaterThan(r('bell'));
-    expect(r('suika')).toBeGreaterThan(r('cherry_weak'));
-    expect(r('big')).toBe(4);
+  it('7だけの線があった回は、ランクが上がる', () => {
+    expect(rankFor(cfg, { ...base, wildLines: 1 }, createRng(1))).toBe(1 + cfg.wildLineRankBonus);
   });
-  it('ボーナス中は最低ランクが上がる', () => {
-    expect(rankFor(cfg, { ...base, bonusGame: 'big' }, createRng(1))).toBe(cfg.bonusGameRank.big);
-  });
-  it('そろった数でランクが上がる', () => {
-    expect(rankFor(cfg, { ...base, count: 2 }, createRng(1))).toBe(1 + cfg.matchBonus[2]);
-    expect(rankFor(cfg, { ...base, count: 3 }, createRng(1))).toBe(1 + cfg.matchBonus[3]);
-  });
-  it('開放していないランクは出ない', () => {
-    expect(rankFor(cfg, { ...base, role: 'big', maxRank: 2 }, createRng(1))).toBe(2);
+  it('開放していないランクは出ない。大当たりは上限を超えて試作型', () => {
+    expect(rankFor(cfg, { ...base, lines: 4, maxRank: 2 }, createRng(1))).toBe(2);
+    expect(rankFor(cfg, { ...base, jackpot: true, maxRank: 2 }, createRng(1))).toBe(cfg.jackpotRank);
   });
   it('強化の確率でランクが1つ上がる', () => {
     expect(rankFor(cfg, { ...base, upChance: 1 }, createRng(1))).toBe(2);
@@ -52,12 +47,29 @@ describe('ランクと戦闘', () => {
     const c = b.spawnUnit('infantry', 4)!;
     expect(c.atk).toBeCloseTo(a.atk * bcfg.tierMultiplier[4]);
   });
-  it('格上げは開放したランクまで', () => {
+  it('満員の吸収：同じ格以上なら格上げ（開放したランクまで）、それ以外は強くなる', () => {
     const b = new Battle(bcfg, units, enemies, createRng(2), 1);
     b.enablePrep(3);
     b.setMaxTier(2);
+    for (let i = 0; i < b.maxUnits; i++) b.deploy('infantry', 1);
+    const m = b.deploy('infantry', 1);
+    expect(m.kind).toBe('merged');
+    if (m.kind === 'merged') expect(m.fighter.tier).toBe(2);
+    // ★2 まで上がった仲間は、★1 を吸収しても格は上がらず、強くなる
     for (let i = 0; i < b.maxUnits; i++) b.deploy('infantry', 2);
-    expect(b.deploy('infantry', 1).kind).toBe('full');
+    const weakest = Math.min(...b.fighters.filter((f) => f.side === 'ally').map((f) => f.maxHp));
+    const a = b.deploy('infantry', 1);
+    expect(a.kind).toBe('absorbed');
+    if (a.kind === 'absorbed') expect(a.fighter.maxHp).toBeGreaterThan(weakest);
+  });
+  it('満員で同じ種類がいなければ、いちばん弱いユニットが吸収する。大当たりの★4 は上限を超えて上がる', () => {
+    const b = new Battle(bcfg, units, enemies, createRng(5), 1);
+    b.enablePrep(3);
+    b.setMaxTier(2);
+    for (let i = 0; i < b.maxUnits; i++) b.deploy('drone', 1);
+    expect(b.deploy('tesla', 1).kind).toBe('absorbed');
+    const j = b.deploy('drone', 4);
+    expect(j.kind).toBe('merged');
   });
   it('試作型は傷が直り、味方の攻撃を上げる', () => {
     const b = new Battle(bcfg, units, enemies, createRng(3), 1);
