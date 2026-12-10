@@ -53,10 +53,10 @@
   "startCoins": 0,
   "stages": {
     "works": { "name": "煤の工房", "image": null, "tint": "0xffffff" },
-    "steam": { "name": "蒸気溜まり", "image": null, "tint": "0xc9dcff" },
-    "furnace": { "name": "赤熱炉", "image": null, "tint": "0xffa585" },
-    "prelude": { "name": "刻鐘の路地", "image": null, "tint": "0xa898e0" },
-    "big": { "name": "七の刻", "image": null, "tint": "0xffd88a" },
-    "reg": { "name": "蒸気噴出", "image": null, "tint": "0x9fe8e0" }
+    "steam": { "name": "蒸気溜まり", "image": "bg/24_bg_stage_steam.webp", "tint": "0xc9dcff" },
+    "furnace": { "name": "赤熱炉", "image": "bg/25_bg_stage_furnace.webp", "tint": "0xffa585" },
+    "prelude": { "name": "刻鐘の路地", "image": "bg/26_bg_stage_prelude.webp", "tint": "0xa898e0" },
+    "big": { "name": "七の刻", "image": "bg/27_bg_stage_big.webp", "tint": "0xffd88a" },
+    "reg": { "name": "蒸気噴出", "image": "bg/28_bg_stage_reg.webp", "tint": "0x9fe8e0" }
   }
 }

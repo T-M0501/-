@@ -612,7 +612,13 @@ export class PlayScene extends Phaser.Scene {
     const def = stageDefs[stage];
     if (!def) return;
     const key = def.image ? `stage_${stage}` : 'bg';
-    if (this.bg.texture.key !== key && this.textures.exists(key)) this.bg.setTexture(key);
+    if (this.bg.texture.key !== key && this.textures.exists(key)) {
+      this.bg.setTexture(key);
+      // 絵ごとに大きさが違うので、画面いっぱいに合わせ直す
+      const W = layout.gameWidth;
+      const H = layout.gameHeight;
+      this.bg.setScale(Math.max(W / this.bg.width, H / this.bg.height));
+    }
     if (def.image) this.bg.clearTint();
     else this.bg.setTint(Number(def.tint));
   }
