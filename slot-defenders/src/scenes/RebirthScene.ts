@@ -207,9 +207,11 @@ export class RebirthScene extends Phaser.Scene {
     const W = layout.gameWidth;
     const H = layout.gameHeight;
     if (this.textures.exists('shop_bg')) {
-      const bg = this.add.image(W / 2, H / 2, 'shop_bg');
+      // 丸い窓がドロスの後ろに来るよう、絵を上にずらす（下のすき間は暗く塗る）
+      this.add.rectangle(0, 0, W, H, 0x0b0806).setOrigin(0, 0);
+      const bg = this.add.image(W / 2, H / 2 + S.bgOffsetY, 'shop_bg');
       bg.setScale(Math.max(W / bg.width, H / bg.height));
-      this.add.rectangle(0, 0, W, H, 0x000000, 0.35).setOrigin(0, 0);
+      this.add.rectangle(0, 0, W, H, 0x000000, 0.2).setOrigin(0, 0);
     } else {
       // 仮の背景：暗い紫の店内と、零時で止まった大時計
       const g = this.add.graphics();
@@ -276,11 +278,8 @@ export class RebirthScene extends Phaser.Scene {
     const r = this.run;
     const bosses = r.midBosses + r.bigBosses > 0 ? `　ボス撃破 ${r.midBosses + r.bigBosses}` : '';
     const lines = [
-      `到達 階層 ${r.maxFloor}（最高 ${o.state.bestFloor}）${bosses}`,
-      `蒸気結晶 +${o.gained.total}`,
-      `　（階層 +${o.gained.floor}${o.gained.boss > 0 ? `／ボス +${o.gained.boss}` : ''}）`,
-      `朝に残る歯車貨  ${o.carried}`,
-      `転生 ${o.state.rebirths} 回目`,
+      `転生 ${o.state.rebirths} 回目　到達 階層 ${r.maxFloor}（最高 ${o.state.bestFloor}）${bosses}`,
+      `蒸気結晶 +${o.gained.total}（階層 +${o.gained.floor}${o.gained.boss > 0 ? `／ボス +${o.gained.boss}` : ''}）　朝に残る歯車貨 ${o.carried}`,
     ];
     const style = {
       fontFamily: FONT,
@@ -289,10 +288,14 @@ export class RebirthScene extends Phaser.Scene {
       stroke: '#000',
       strokeThickness: 5,
       lineSpacing: s.lineSpacing,
+      align: 'center',
     };
-    const summary = this.add.text(s.x, s.y, lines.join('\n'), style);
+    this.add.text(s.x, s.y, lines.join('\n'), style).setOrigin(0.5, 0).setDepth(5);
+    // 所持している結晶は、強化の一覧の見出しの右に出す
+    const p = S.panel;
     this.gemText = this.add
-      .text(s.x, summary.y + summary.height + 8, '', { ...style, fontSize: `${s.fontSize + 6}px`, color: '#c9a8e8' })
-      .setOrigin(0, 0);
+      .text(p.right - 20, p.top + p.titleHeight / 2, '', { ...style, fontSize: `${s.gemFontSize}px`, color: '#c9a8e8' })
+      .setOrigin(1, 0.5)
+      .setDepth(45);
   }
 }

@@ -23,13 +23,13 @@
   "rebirthButton": { "x": 122, "y": 330, "width": 196, "height": 60, "confirmMs": 3000, "fontSize": 24 },
   "rewind": { "delayMs": 1600, "fadeMs": 500, "spinMs": 1100, "clockRadius": 150 },
   "shop": {
-    "titleY": 56, "titleSize": 44,
-    "portrait": { "x": 560, "y": 250, "height": 300 },
-    "summary": { "x": 32, "y": 120, "fontSize": 26, "lineSpacing": 10 },
-    "dialogue": { "left": 16, "top": 404, "width": 688, "height": 146 },
+    "titleY": 40, "titleSize": 40, "bgOffsetY": -300,
+    "portrait": { "x": 360, "y": 368, "height": 420 },
+    "summary": { "x": 360, "y": 74, "fontSize": 22, "lineSpacing": 4, "gemFontSize": 26 },
+    "dialogue": { "left": 16, "top": 424, "width": 688, "height": 132 },
     "panel": { "top": 566, "bottom": 1136, "left": 16, "right": 704, "titleHeight": 56, "rowHeight": 72, "iconSize": 48, "buyWidth": 160, "buyHeight": 52, "fontSize": 24 },
     "leave": { "x": 360, "y": 1212, "width": 400, "height": 80, "fontSize": 34 },
     "idleMs": 25000, "pokeCount": 4,
-    "background": null, "portraitImage": null
+    "background": "bg/30_bg_midnight_pawnshop.webp", "portraitImage": "characters/31_char_dross.webp"
   }
 }
