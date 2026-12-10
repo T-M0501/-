@@ -1,14 +1,14 @@
 {
   "symbols": [
-    { "id": "gear", "name": "歯車", "image": "symbols/12_symbol_gear.webp", "role": "coin", "bossJam": 1 },
-    { "id": "gun", "name": "蒸気銃", "image": "symbols/13_symbol_steam_gun.webp", "role": "unit", "unit": "infantry", "enamel": { "hue": 210, "amount": 0.7, "rim": 0.8 } },
-    { "id": "hammer", "name": "ハンマー", "image": "symbols/14_symbol_hammer.webp", "role": "unit", "unit": "heavy_mech", "enamel": { "hue": 5, "amount": 0.65, "rim": 0.8 } },
-    { "id": "lightning", "name": "稲妻", "image": "symbols/15_symbol_lightning.webp", "role": "unit", "unit": "tesla" },
-    { "id": "propeller", "name": "プロペラ", "image": "symbols/16_symbol_propeller.webp", "role": "unit", "unit": "drone", "enamel": { "hue": 130, "amount": 0.65, "rim": 0.8 } },
-    { "id": "cannon", "name": "砲台", "image": "symbols/17_symbol_cannon.webp", "role": "unit", "unit": "spider_tank", "enamel": { "hue": 285, "amount": 0.6, "rim": 0.8 } },
-    { "id": "junk", "name": "ガラクタ", "image": "symbols/18_symbol_junk.webp", "role": "junk", "enamel": { "hue": 0, "amount": 1, "gray": true, "rim": 0.8 } },
-    { "id": "seven", "name": "蒸気の7", "image": "symbols/19_symbol_pipe_7.webp", "role": "bonus" },
-    { "id": "valve", "name": "蒸気弁", "image": null, "role": "bonus", "placeholder": { "body": "0x8a6a3a", "rim": "0xd9a441", "mark": "0xe8f4ff" } }
+    { "id": "gear", "name": "歯車", "image": "symbols/12_symbol_gear_v2.webp", "role": "coin", "bossJam": 1 },
+    { "id": "gun", "name": "蒸気銃", "image": "symbols/13_symbol_steam_gun_v2.webp", "role": "unit", "unit": "infantry" },
+    { "id": "hammer", "name": "ハンマー", "image": "symbols/14_symbol_hammer_v2.webp", "role": "unit", "unit": "heavy_mech" },
+    { "id": "lightning", "name": "稲妻", "image": "symbols/15_symbol_lightning_v2.webp", "role": "unit", "unit": "tesla" },
+    { "id": "propeller", "name": "プロペラ", "image": "symbols/16_symbol_propeller_v2.webp", "role": "unit", "unit": "drone" },
+    { "id": "cannon", "name": "砲台", "image": "symbols/17_symbol_cannon_v2.webp", "role": "unit", "unit": "spider_tank" },
+    { "id": "junk", "name": "ガラクタ", "image": "symbols/18_symbol_junk_v2.webp", "role": "junk" },
+    { "id": "seven", "name": "蒸気の7", "image": "symbols/19_symbol_pipe_7_v2.webp", "role": "bonus" },
+    { "id": "valve", "name": "蒸気弁", "image": "symbols/23_symbol_valve.webp", "role": "bonus" }
   ]
 }
 
