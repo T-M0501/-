@@ -24,10 +24,11 @@ describe('spinCharge', () => {
     expect(spinCharge(cfg, { ...base, replay: true })).toMatchObject({ ok: true, cost: 0, counts: false, free: 'replay' });
     expect(spinCharge(cfg, { ...base, inBonus: true })).toMatchObject({ ok: true, cost: 0, counts: false, free: 'bonus' });
   });
-  it('足りなければ回せない。味方が0か準備中なら無料で回せる', () => {
+  it('足りなければ回せない。味方が0なら無料、準備中なら全部払って回せる', () => {
     expect(spinCharge(cfg, { ...base, coins: 1 })).toMatchObject({ ok: false, cost: 2 });
     expect(spinCharge(cfg, { ...base, coins: 1, allies: 0 })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
-    expect(spinCharge(cfg, { ...base, coins: 1, inPrep: true })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
+    // 準備中は、持っているコインを全部払って回す（強化で使い切って無料にする抜け道をふさぐ）
+    expect(spinCharge(cfg, { ...base, coins: 1, inPrep: true })).toMatchObject({ ok: true, cost: 1, counts: true, free: 'rescue' });
     expect(spinCharge({ ...cfg, rescueWhenNoUnits: false }, { ...base, coins: 1, allies: 0 }).ok).toBe(false);
   });
 });
@@ -46,6 +47,8 @@ describe('betCharge（倍掛け）', () => {
   it('再始動の次は前の賭け方を引き継ぎ、助けの無料は等倍', () => {
     expect(betCharge(cfg, { ...base, replay: true }, bets, 0, 1)).toMatchObject({ charge: { cost: 0 }, bet: 1 });
     expect(betCharge(cfg, { ...base, coins: 0, inPrep: true }, bets, 1, 0)).toMatchObject({ charge: { cost: 0, free: 'rescue' }, bet: 0 });
+    // 味方0で、等倍は払えるが倍掛けは払えない：無料にはせず、等倍で払う
+    expect(betCharge(cfg, { ...base, coins: 3, allies: 0 }, bets, 1, 0)).toMatchObject({ charge: { cost: 2, free: null }, bet: 0, fellBack: true });
   });
   it('等倍でも払えなければ回せない', () => {
     expect(betCharge(cfg, { ...base, coins: 1 }, bets, 1, 0)).toMatchObject({ charge: { ok: false }, bet: 1 });

@@ -174,7 +174,7 @@ export class MenuOverlay {
       return t;
     };
     this.sfxText = vol(y, '効果音', 'sfx');
-    this.bgmText = vol(y + step, 'BGM', 'bgm');
+    this.bgmText = vol(y + step, '音楽', 'bgm');
     y += step * 3;
     this.resetText = this.row(c, rx, y, '', () => {
       const now = this.scene.time.now;

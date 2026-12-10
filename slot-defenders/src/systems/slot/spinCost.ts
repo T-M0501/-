@@ -15,13 +15,18 @@ export interface SpinCostConfig {
   freeInBonus: boolean;
   /** コインが足りず、戦場に味方が1体もいないときは無料で回せる（詰まないように） */
   rescueWhenNoUnits: boolean;
-  /** コインが足りず、準備中（敵が来ないのでコインが入らない）のときは無料で回せる */
+  /** コインが足りず、準備中（敵が来ないのでコインが入らない）のときは、持っているコインを全部払って回せる */
   rescueInPrep: boolean;
+}
+
+/** 階層による倍率。値段だけでなく、スロットで入るコインにも掛ける（深い階層でスロットが損にならないように） */
+export function floorCoinScale(cfg: SpinCostConfig, floor: number): number {
+  return Math.pow(1 + cfg.floorGrowth, Math.max(0, floor - 1));
 }
 
 /** その階層で paidSpins 回払ったあとの、次の1回の値段 */
 export function spinPrice(cfg: SpinCostConfig, floor: number, paidSpins: number): number {
-  const f = Math.pow(1 + cfg.floorGrowth, Math.max(0, floor - 1));
+  const f = floorCoinScale(cfg, floor);
   return Math.max(1, Math.round(cfg.base * f * (1 + cfg.perSpin * Math.max(0, paidSpins))));
 }
 
@@ -59,7 +64,7 @@ export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput, costMult = 1
   if (cfg.freeInBonus && s.inBonus) return free('bonus');
   if (s.coins >= price) return { ok: true, cost: price, price, counts: true, free: null };
   if (cfg.rescueWhenNoUnits && s.allies <= 0) return free('rescue');
-  if (cfg.rescueInPrep && s.inPrep) return free('rescue');
+  if (cfg.rescueInPrep && s.inPrep) return { ok: true, cost: Math.max(0, s.coins), price, counts: true, free: 'rescue' };
   return { ok: false, cost: price, price, counts: false, free: null };
 }
 
@@ -88,7 +93,12 @@ export function betCharge(cfg: SpinCostConfig, s: SpinChargeInput, bets: readonl
   for (let b = want; b >= 0; b--) {
     const charge = spinCharge(cfg, s, bets[b].costMult);
     if (charge.free === 'replay') return { charge, bet: Math.min(replayBet, bets.length - 1), fellBack: false };
-    if (charge.free) return { charge, bet: 0, fellBack: false };
+    if (charge.free === 'bonus') return { charge, bet: 0, fellBack: false };
+    // 助け（足りないときの無料・全部払い）は、等倍の値段で判断する
+    if (charge.free === 'rescue') {
+      if (b === 0) return { charge, bet: 0, fellBack: want > 0 };
+      continue;
+    }
     if (charge.ok) return { charge, bet: b, fellBack: b < want };
   }
   return { charge: spinCharge(cfg, s, bets[want].costMult), bet: want, fellBack: false };

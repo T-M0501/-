@@ -23,6 +23,8 @@ export interface LotteryConfig {
   modeGames?: Partial<Record<Mode, { to: Mode; games: number }>>;
   /** ボーナス後のモード（重み） */
   afterBonusMode: Partial<Record<Mode, number>>;
+  /** true なら、ボーナスの前のモードと残り回転を保つ（afterBonusMode はそれより上がるときだけ使う） */
+  keepModeThroughBonus?: boolean;
   ceilingSpins: number;
   ceilingBonus: BonusType;
   notice: {
@@ -267,7 +269,9 @@ export class SlotMachine {
       if (this.bonusGame.spinsLeft <= 0) {
         const type = this.bonusGame.type;
         this.bonusGame = null;
-        this.enterMode(weightedPick(rng, this.cfg.afterBonusMode) as Mode);
+        const drawn = weightedPick(rng, this.cfg.afterBonusMode) as Mode;
+        const order: Mode[] = ['normal', 'high', 'super'];
+        if (!this.cfg.keepModeThroughBonus || order.indexOf(drawn) > order.indexOf(this.mode)) this.enterMode(drawn);
         events.push({ type: 'bonusEnd', bonus: type });
         this.setStage(weightedPick(rng, this.cfg.stageWeights[this.mode]), events);
       }

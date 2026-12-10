@@ -208,3 +208,24 @@ describe('倍掛け（レア役の確率を上げる）', () => {
     expect(scaleRare({ bell: 100, suika: 10 }, new Set(['suika']), 1.5)).toEqual({ bell: 100, suika: 15 });
   });
 });
+
+describe('ボーナスのあとのモード', () => {
+  it('keepModeThroughBonus なら、ボーナスの前の超高確と残り回転を保つ', () => {
+    const m = make({ ...lottery, afterBonusMode: { normal: 1 }, keepModeThroughBonus: true });
+    const s = m.snapshot();
+    m.restore({ ...s, mode: 'super', modeLeft: 5, bonusGame: { type: 'big', spinsLeft: 1 } });
+    const rng = createRng(3);
+    m.beginSpin(rng);
+    expect(m.endSpin(rng, null).some((e) => e.type === 'bonusEnd')).toBe(true);
+    expect(m.mode).toBe('super');
+    expect(m.snapshot().modeLeft).toBe(5);
+  });
+  it('keepModeThroughBonus が無ければ、afterBonusMode で決め直す', () => {
+    const m = make({ ...lottery, afterBonusMode: { normal: 1 }, keepModeThroughBonus: false });
+    m.restore({ ...m.snapshot(), mode: 'super', modeLeft: 5, bonusGame: { type: 'big', spinsLeft: 1 } });
+    const rng = createRng(3);
+    m.beginSpin(rng);
+    m.endSpin(rng, null);
+    expect(m.mode).toBe('normal');
+  });
+});

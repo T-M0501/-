@@ -52,11 +52,9 @@ class Sfx {
     if (this.unlockBound) return;
     this.unlockBound = true;
     const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    // 外さずに残しておく：電話やSiriのあとで止まっても、次に触ったときに鳴らし直せるように
     const tryUnlock = (): void => {
-      this.unlock();
-      if (this.ctx?.state === 'running') {
-        for (const ev of events) document.removeEventListener(ev, tryUnlock, true);
-      }
+      if (this.ctx?.state !== 'running') this.unlock();
     };
     for (const ev of events) document.addEventListener(ev, tryUnlock, true);
   }

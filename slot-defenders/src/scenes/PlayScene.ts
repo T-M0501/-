@@ -62,13 +62,13 @@ import { ResultFx } from '../ui/ResultFx';
 import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
-import { betCharge, type BetCharge, type BetLevel, type SpinCostConfig } from '../systems/slot/spinCost';
+import { betCharge, floorCoinScale, type BetCharge, type BetLevel, type SpinCostConfig } from '../systems/slot/spinCost';
 import { FONT } from '../ui/font';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
 const bonusDefs = slotData.bonus as Record<BonusType, BonusDef>;
-const spinCostCfg = slotData.spinCost as SpinCostConfig & { retryMs: number };
+const spinCostCfg = slotData.spinCost as SpinCostConfig & { retryMs: number; autoMaxShare: number };
 const bets = slotData.bets as BetLevel[];
 const roleById = new Map(config.roles.map((r) => [r.id, r]));
 const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
@@ -537,7 +537,7 @@ export class PlayScene extends Phaser.Scene {
     this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
     this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
     const bl = bets[this.bet];
-    this.betLabel.setText(bl.costMult > 1 ? `${bl.name} ON` : `${bets[Math.min(1, bets.length - 1)].name} OFF`);
+    this.betLabel.setText(`賭け：${bl.name}`);
     const betColor = bl.costMult > 1 ? 0x7a3a10 : 0x2b2620;
     if (this.betBg.fillColor !== betColor) this.betBg.setFillStyle(betColor, 0.92);
     if (this.spinning) this.spinLabel.setText('ストップ');
@@ -599,8 +599,10 @@ export class PlayScene extends Phaser.Scene {
     // 1回ごとにコインを払う（同じ階層で回すほど高くなる）
     const bc = this.nextCharge();
     const charge = bc.charge;
-    if (!charge.ok) {
-      this.showResultNote(`コインが足りない（${charge.price} コイン）`);
+    // オートは、強化に回すコインを残すため、所持の一定割合より高い回は待つ（準備中・味方がいないときは待たない）
+    const saving = !manual && this.auto && charge.ok && charge.cost > 0 && !this.battle.inPrep && this.battle.allyCount > 0 && charge.cost > this.coins * spinCostCfg.autoMaxShare;
+    if (!charge.ok || saving) {
+      this.showResultNote(saving ? `オートはコインをためて待っている（${charge.price} コイン）` : `コインが足りない（${charge.price} コイン）`);
       // オートは、コインがたまるのを待って、もう一度試す
       if (this.auto) {
         this.autoTimer?.remove();
@@ -613,9 +615,8 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     if (bc.fellBack) {
-      // 倍掛けを払えないときは、等倍に戻して回す
-      this.bet = bc.bet;
-      this.showResultNote(`コインが足りないので${bets[bc.bet].name}に戻した`);
+      // 倍掛けを払えないときは、この回だけ等倍で回す（選んでいる賭け方はそのまま）
+      this.showResultNote(`コインが足りないので、この回は${bets[bc.bet].name}`);
     }
     this.coins -= charge.cost;
     if (charge.counts) this.paidSpins++;
@@ -727,7 +728,8 @@ export class PlayScene extends Phaser.Scene {
 
   /** bonus：ボーナス中ならその設定（コインの倍率と、兵の格上げ） */
   private applyResult(result: SpinResult, bonus: BonusDef | null, bonusType: string | null): void {
-    const coins = result.coins * (bonus?.coinMult ?? 1);
+    // 深い階層ほど、スロットで入るコインも増える（値段と同じ倍率）
+    const coins = Math.round(result.coins * (bonus?.coinMult ?? 1) * floorCoinScale(spinCostCfg, this.battle.floor));
     this.coins += coins;
 
     // 揃った線の窓を光らせる
