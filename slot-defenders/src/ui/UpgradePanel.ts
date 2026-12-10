@@ -33,6 +33,9 @@ export interface UpgradePanelLayout {
   buyWidth: number;
   buyHeight: number;
   fontSize: number;
+  /** 列の数（横長の画面では2列に並べる。無ければ1列） */
+  columns?: number;
+  columnGap?: number;
 }
 
 interface Row<T> {
@@ -72,6 +75,10 @@ export class UpgradePanel<T extends PanelDef = UpgradeDef & { icon?: string }> {
     this.opts = opts ?? (COIN_OPTIONS as unknown as UpgradePanelOptions<T>);
     const L = lay;
     const width = L.right - L.left;
+    const cols = L.columns ?? 1;
+    const gap = L.columnGap ?? 0;
+    const colW = (width - gap * (cols - 1)) / cols;
+    const perCol = Math.ceil(defs.length / cols);
     this.container = scene.add.container(0, 0).setDepth(depth).setVisible(false);
 
     // 後ろの戦場へのタップを止めるため、パネル全体を押せる板にする
@@ -103,23 +110,27 @@ export class UpgradePanel<T extends PanelDef = UpgradeDef & { icon?: string }> {
     }
 
     defs.forEach((def, i) => {
-      const cy = L.top + L.titleHeight + L.rowHeight * i + L.rowHeight / 2;
-      if (i % 2 === 0) {
-        this.container.add(scene.add.rectangle(L.left + 4, cy, width - 8, L.rowHeight, 0xffffff, 0.04).setOrigin(0, 0.5));
+      const col = Math.floor(i / perCol);
+      const row = i % perCol;
+      const left = L.left + col * (colW + gap);
+      const right = left + colW;
+      const cy = L.top + L.titleHeight + L.rowHeight * row + L.rowHeight / 2;
+      if (row % 2 === 0) {
+        this.container.add(scene.add.rectangle(left + 4, cy, colW - 8, L.rowHeight, 0xffffff, 0.04).setOrigin(0, 0.5));
       }
       if (def.icon && scene.textures.exists(def.icon)) {
-        const icon = scene.add.image(L.left + 16 + L.iconSize / 2, cy, def.icon);
+        const icon = scene.add.image(left + 16 + L.iconSize / 2, cy, def.icon);
         icon.setScale(L.iconSize / Math.max(icon.width, icon.height));
         this.container.add(icon);
       }
-      const textX = L.left + 28 + L.iconSize;
+      const textX = left + 28 + L.iconSize;
       const title = scene.add
         .text(textX, cy - 2, '', { fontFamily: font, fontSize: `${L.fontSize}px`, color: '#fff2d0' })
         .setOrigin(0, 1);
       const effect = scene.add
         .text(textX, cy + 2, '', { fontFamily: font, fontSize: `${L.fontSize - 4}px`, color: '#c9b48a' })
         .setOrigin(0, 0);
-      const buyX = L.right - 16 - L.buyWidth / 2;
+      const buyX = right - 16 - L.buyWidth / 2;
       const buyBg = scene.add
         .rectangle(buyX, cy, L.buyWidth, L.buyHeight, 0x5a2a14)
         .setStrokeStyle(2, 0xd9a441)

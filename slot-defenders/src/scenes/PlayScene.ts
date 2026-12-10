@@ -178,11 +178,11 @@ export class PlayScene extends Phaser.Scene {
     this.spinCount = 0;
     this.bossIds = new Map();
 
-    const W = layout.gameWidth;
     const H = layout.gameHeight;
-    const bg = this.add.image(W / 2, H / 2, 'bg');
-    bg.setScale(Math.max(W / bg.width, H / bg.height));
+    // 背景はスロット台の列だけに敷く（右は戦場のカメラが写す）
+    const bg = this.add.image(layout.machine.columnWidth / 2, H / 2, 'bg');
     this.bg = bg;
+    this.fitBg();
     this.machine = new SlotMachine(
       { ...lotteryCfg, ceilingSpins: ceilingFor(metaCfg, lotteryCfg.ceilingSpins, this.meta) },
       bonusDefs,
@@ -405,8 +405,10 @@ export class PlayScene extends Phaser.Scene {
       this.cellRects.push(rows.map((row) => new Phaser.Geom.Rectangle(left, row.top, cellW, row.bottom - row.top)));
 
       // 列をタップするとそのリールを止める（目押し）
+      // 指で押しやすいよう、押せる範囲は図柄の枠より少し広くする
+      const pad = m.zonePad;
       const zone = this.add
-        .zone(left, rows[0].top, cellW, rows[2].bottom - rows[0].top)
+        .zone(left - pad, rows[0].top - pad, cellW + 2 * pad, rows[2].bottom - rows[0].top + 2 * pad)
         .setOrigin(0, 0)
         .setInteractive();
       zone.on('pointerdown', () => {
@@ -426,10 +428,10 @@ export class PlayScene extends Phaser.Scene {
 
   private createButtons(): void {
     const b = layout.buttons;
-    const make = (x: number, color: number, onTap: () => void, width = b.width) => {
-      const bg = this.add.rectangle(x, b.y, width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
+    const make = (x: number, color: number, onTap: () => void, width = b.width, y = b.y, height = b.height) => {
+      const bg = this.add.rectangle(x, y, width, height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
       const text = this.add
-        .text(x, b.y, '', { fontFamily: FONT, fontSize: '34px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+        .text(x, y, '', { fontFamily: FONT, fontSize: `${b.fontSize}px`, color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
         .setOrigin(0.5)
         .setDepth(HUD_DEPTH + 1);
       bg.setInteractive({ useHandCursor: true });
@@ -439,7 +441,7 @@ export class PlayScene extends Phaser.Scene {
     const auto = make(b.autoX, 0x2b2620, () => this.toggleAuto());
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
-    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
+    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton(), b.spinWidth, b.spinY, b.spinHeight).text;
     const up = make(
       b.upgradeX,
       0x3a2f24,
@@ -722,19 +724,21 @@ export class PlayScene extends Phaser.Scene {
       else enemy = Math.min(enemy, x);
     }
     // 味方の先頭が画面の左に残る範囲で、敵のほうを見せる
-    const reach = layout.gameWidth / 2 - layout.field.follow.leadPx;
+    const reach = this.field.viewWidth / 2 - layout.field.follow.leadPx;
     if (enemy === Infinity) return ally === -Infinity ? null : ally;
     if (ally === -Infinity) return enemy + reach;
     return Math.min((ally + enemy) / 2, ally + reach);
   }
 
-  /** メインのカメラの背景を、戦場より下だけ見せる（戦場は専用のカメラが写す） */
-  private cropBg(): void {
+  /** 背景を、スロット台の列いっぱいに合わせる（はみ出した所は切る） */
+  private fitBg(): void {
+    const cw = layout.machine.columnWidth;
     const H = layout.gameHeight;
-    const s = this.bg.scaleY;
-    const top = H / 2 - (this.bg.height * s) / 2;
-    const ty = Math.max(0, (layout.field.viewTop + layout.field.viewHeight - top) / s);
-    this.bg.setCrop(0, ty, this.bg.width, this.bg.height - ty);
+    const s = Math.max(cw / this.bg.width, H / this.bg.height);
+    this.bg.setScale(s);
+    const vw = cw / s;
+    const vh = H / s;
+    this.bg.setCrop((this.bg.width - vw) / 2, (this.bg.height - vh) / 2, vw, vh);
   }
 
   /** ステージを変える。背景の絵がまだ無いステージは、今の背景に色をかけて代わりにする */
@@ -744,12 +748,9 @@ export class PlayScene extends Phaser.Scene {
     const key = def.image ? `stage_${stage}` : 'bg';
     if (this.bg.texture.key !== key && this.textures.exists(key)) {
       this.bg.setTexture(key);
-      // 絵ごとに大きさが違うので、画面いっぱいに合わせ直す
-      const W = layout.gameWidth;
-      const H = layout.gameHeight;
-      this.bg.setScale(Math.max(W / this.bg.width, H / this.bg.height));
+      // 絵ごとに大きさが違うので、合わせ直す
+      this.fitBg();
     }
-    this.cropBg();
     if (def.image) this.bg.clearTint();
     else this.bg.setTint(Number(def.tint));
     // 戦場の霧と光も、ステージに合わせる
@@ -970,7 +971,7 @@ export class PlayScene extends Phaser.Scene {
     const h = layout.hud;
     const W = layout.gameWidth;
     const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
-    this.coinText = this.add.text(h.margin, h.rowY, '', style).setDepth(HUD_DEPTH);
+    this.coinText = this.add.text(h.left, h.rowY, '', style).setDepth(HUD_DEPTH);
     this.floorText = this.add
       .text(W - h.margin, h.rowY, '', { ...style, color: '#f0d9a8' })
       .setOrigin(1, 0)
@@ -978,14 +979,14 @@ export class PlayScene extends Phaser.Scene {
 
     // 拠点の体力
     this.add
-      .rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
+      .rectangle(h.left, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
       .setOrigin(0, 0)
       .setStrokeStyle(2, 0xd9a441)
       .setDepth(HUD_DEPTH);
-    this.baseBar = this.add.rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
+    this.baseBar = this.add.rectangle(h.left, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
     const small = { fontFamily: FONT, fontSize: '22px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 };
     this.baseText = this.add
-      .text(h.margin + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
+        .text(h.left + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
       .setOrigin(0.5)
       .setDepth(HUD_DEPTH);
     this.unitText = this.add
@@ -1008,20 +1009,20 @@ export class PlayScene extends Phaser.Scene {
       .setVisible(false);
 
     this.resultText = this.add
-      .text(W / 2, h.resultY, '', {
+      .text(h.centerX, h.resultY, '', {
         fontFamily: FONT,
         fontSize: `${h.resultFontSize}px`,
         color: '#fff2d0',
         stroke: '#000',
         strokeThickness: 5,
         align: 'center',
-        wordWrap: { width: W - 2 * h.margin, useAdvancedWrap: true },
+        wordWrap: { width: h.textWidth, useAdvancedWrap: true },
       })
       .setOrigin(0.5, 0)
       .setDepth(HUD_DEPTH);
 
     this.bannerText = this.add
-      .text(W / 2, h.bannerY, '', {
+      .text(h.centerX, h.bannerY, '', {
         fontFamily: FONT,
         fontSize: `${h.bannerFontSize}px`,
         color: '#f0d9a8',

@@ -3,6 +3,9 @@ import { createRng } from '../systems/rng';
 
 /** layout.json の field */
 export interface FieldLayout {
+  /** 戦場を写す枠（画面の位置）。左はスロット台の列 */
+  viewLeft: number;
+  viewWidth: number;
   viewTop: number;
   viewHeight: number;
   /** 戦場はこの高さより下に描く（スロットや HUD を写すメインのカメラからは見えない場所） */
@@ -41,7 +44,6 @@ export interface FieldFx {
   glowAlpha: number;
 }
 
-const W = 720;
 
 /**
  * 横向きの戦場。左が拠点（スロット）、右から敵が来る。
@@ -52,6 +54,8 @@ const W = 720;
 export class FieldView {
   readonly camera: Phaser.Cameras.Scene2D.Camera;
   readonly worldWidth: number;
+  /** 戦場の枠の幅 */
+  private readonly W: number;
   private camX = 0;
   private manualUntil = 0;
   private far!: Phaser.GameObjects.TileSprite;
@@ -68,8 +72,9 @@ export class FieldView {
     font: string,
     hudDepth: number,
   ) {
+    this.W = L.viewWidth;
     this.worldWidth = L.baseX + (field.baseY - field.enemySpawnY) * L.xScale + L.padRight;
-    const cam = scene.cameras.add(0, L.viewTop, W, L.viewHeight);
+    const cam = scene.cameras.add(L.viewLeft, L.viewTop, L.viewWidth, L.viewHeight);
     // 戦場を先に描き、その上にメインのカメラ（HUD・スロット）を重ねる
     const cams = scene.cameras.cameras;
     cams.splice(cams.indexOf(cam), 1);
@@ -101,7 +106,11 @@ export class FieldView {
 
   /** 今カメラに写っている範囲の、横の真ん中 */
   get viewCenterX(): number {
-    return this.camX + W / 2;
+    return this.camX + this.W / 2;
+  }
+
+  get viewWidth(): number {
+    return this.W;
   }
 
   get baseWorldX(): number {
@@ -124,7 +133,7 @@ export class FieldView {
   update(focusX: number | null): void {
     const L = this.L;
     if (this.scene.time.now >= this.manualUntil) {
-      const target = (focusX ?? L.baseX) - W / 2;
+      const target = (focusX ?? L.baseX) - this.W / 2;
       this.camX += (this.clamp(target) - this.camX) * L.follow.lerp;
     }
     this.camX = this.clamp(this.camX);
@@ -162,7 +171,7 @@ export class FieldView {
   }
 
   private clamp(x: number): number {
-    return Math.min(Math.max(0, x), Math.max(0, this.worldWidth - W));
+    return Math.min(Math.max(0, x), Math.max(0, this.worldWidth - this.W));
   }
 
   // ---------- 仮の背景（Geminiの絵が届いたら差し替える） ----------
@@ -239,11 +248,11 @@ export class FieldView {
     const s = this.scene;
     const L = this.L;
     const o = L.worldOriginY;
-    this.sky = s.add.rectangle(0, o, W, L.viewHeight, 0x120e14).setOrigin(0, 0).setDepth(-60);
-    this.far = s.add.tileSprite(0, o, W, L.horizonY, 'fld_far').setOrigin(0, 0).setDepth(-50);
-    this.mid = s.add.tileSprite(0, o, W, L.groundTop + 20, 'fld_mid').setOrigin(0, 0).setDepth(-40);
+    this.sky = s.add.rectangle(0, o, this.W, L.viewHeight, 0x120e14).setOrigin(0, 0).setDepth(-60);
+    this.far = s.add.tileSprite(0, o, this.W, L.horizonY, 'fld_far').setOrigin(0, 0).setDepth(-50);
+    this.mid = s.add.tileSprite(0, o, this.W, L.groundTop + 20, 'fld_mid').setOrigin(0, 0).setDepth(-40);
     this.ground = s.add
-      .tileSprite(0, o + L.groundTop - 20, W, L.viewHeight - L.groundTop + 40, 'fld_ground')
+      .tileSprite(0, o + L.groundTop - 20, this.W, L.viewHeight - L.groundTop + 40, 'fld_ground')
       .setOrigin(0, 0)
       .setDepth(-30);
     // 拠点（めぐり釜の外壁）の仮の絵
@@ -255,12 +264,12 @@ export class FieldView {
     for (let y = o + L.groundTop - 160; y < o + L.groundBottom; y += 60) g.fillStyle(0xc8902a, 1).fillCircle(bx - 1, y, 5);
     g.fillStyle(0xffb040, 0.9).fillCircle(bx - 45, o + L.groundTop - 150, 14);
     this.fog = s.add
-      .tileSprite(0, o + L.groundTop - 120, W, 260, 'fld_fog')
+      .tileSprite(0, o + L.groundTop - 120, this.W, 260, 'fld_fog')
       .setOrigin(0, 0)
       .setDepth(1000)
       .setAlpha(0.1);
     this.glow = s.add
-      .rectangle(0, o, W, L.viewHeight, 0x000000, 1)
+      .rectangle(0, o, this.W, L.viewHeight, 0x000000, 1)
       .setOrigin(0, 0)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0)
@@ -275,14 +284,15 @@ export class FieldView {
     let startX = 0;
     let startCam = 0;
     let dragging = false;
-    const inField = (y: number) => y >= L.viewTop && y < L.viewTop + L.viewHeight;
+    const inField = (x: number, y: number) =>
+      x >= L.viewLeft && x < L.viewLeft + L.viewWidth && y >= L.viewTop && y < L.viewTop + L.viewHeight;
     this.scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       dragging = false;
       startX = p.x;
       startCam = this.camX;
     });
     this.scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!p.isDown || !inField(p.downY)) return;
+      if (!p.isDown || !inField(p.downX, p.downY)) return;
       if (!dragging && Math.abs(p.x - startX) < L.follow.dragThreshold) return;
       dragging = true;
       this.camX = this.clamp(startCam - (p.x - startX));

@@ -212,10 +212,15 @@ export class RebirthScene extends Phaser.Scene {
     const W = layout.gameWidth;
     const H = layout.gameHeight;
     if (this.textures.exists('shop_bg')) {
-      // 丸い窓がドロスの後ろに来るよう、絵を上にずらす（下のすき間は暗く塗る）
-      this.add.rectangle(0, 0, W, H, 0x0b0806).setOrigin(0, 0);
-      const bg = this.add.image(W / 2, H / 2 + S.bgOffsetY, 'shop_bg');
-      bg.setScale(Math.max(W / bg.width, H / bg.height));
+      // 店の絵は左の列（ドロスの後ろ）に敷き、右は暗い店の奥にする
+      const g = this.add.graphics();
+      g.fillGradientStyle(0x1a1024, 0x0b0806, 0x1a1024, 0x0b0806, 1);
+      g.fillRect(0, 0, W, H);
+      const bw = S.bgWidth;
+      const bg = this.add.image(bw / 2, H / 2 + S.bgOffsetY, 'shop_bg');
+      const s = Math.max(bw / bg.width, H / bg.height);
+      bg.setScale(s);
+      bg.setCrop((bg.width - bw / s) / 2, (bg.height - H / s) / 2 - S.bgOffsetY / s, bw / s, H / s);
       this.add.rectangle(0, 0, W, H, 0x000000, 0.2).setOrigin(0, 0);
     } else {
       // 仮の背景：暗い紫の店内と、零時で止まった大時計
@@ -241,7 +246,7 @@ export class RebirthScene extends Phaser.Scene {
       this.add.rectangle(0, 0, W, H, 0x000000, 0.25).setOrigin(0, 0);
     }
     this.add
-      .text(W / 2, S.titleY, '零時質店', {
+      .text(S.titleX, S.titleY, '零時質店', {
         fontFamily: FONT,
         fontSize: `${S.titleSize}px`,
         color: '#c9a8e8',
@@ -294,12 +299,13 @@ export class RebirthScene extends Phaser.Scene {
       strokeThickness: 5,
       lineSpacing: s.lineSpacing,
       align: 'center',
+      wordWrap: { width: S.panel.right - S.panel.left, useAdvancedWrap: true },
     };
     this.add.text(s.x, s.y, lines.join('\n'), style).setOrigin(0.5, 0).setDepth(5);
     // 所持している結晶は、強化の一覧の見出しの右に出す
     const p = S.panel;
     this.gemText = this.add
-      .text(p.right - 20, p.top + p.titleHeight / 2, '', { ...style, fontSize: `${s.gemFontSize}px`, color: '#c9a8e8' })
+      .text(p.right - 20, p.top + p.titleHeight / 2, '', { ...style, wordWrap: undefined, fontSize: `${s.gemFontSize}px`, color: '#c9a8e8' })
       .setOrigin(1, 0.5)
       .setDepth(45);
   }
