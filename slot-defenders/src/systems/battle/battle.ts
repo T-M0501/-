@@ -452,7 +452,7 @@ export class Battle {
           this.startFloor(this.floor - 1);
           this.pending.push({ type: 'farming', floor: this.floor });
         } else {
-          // TODO(仕様未定): S6で転生（ジェム）を作るまでは、同じ階層をやり直す
+          // ゲームでは PlayScene が転生（零時質店）へ移るので、ここには来ない。戦闘だけで動かすときは同じ階層をやり直す
           this.startFloor(this.floor);
         }
       }

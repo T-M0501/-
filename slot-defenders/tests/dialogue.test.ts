@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DialogueBook, parseRuby, plainText, splitLines, type DialogueLine } from '../src/systems/dialogue/dialogue';
+import { createRng } from '../src/systems/rng';
 import dialogueData from '../data/dialogue.json';
 
 const lines = dialogueData.lines as DialogueLine[];
@@ -62,5 +63,32 @@ describe('台詞の選び方', () => {
     const d = book();
     expect(d.take('y')).toHaveLength(1);
     expect(d.take('y')).toHaveLength(1);
+  });
+});
+
+describe('台詞を1つだけ選ぶ', () => {
+  const lines: DialogueLine[] = [
+    { id: 'a', trigger: 'pool', speaker: 'dross', once: false, text: 'A' },
+    { id: 'b', trigger: 'pool', speaker: 'dross', once: false, text: 'B' },
+    { id: 'c', trigger: 'one', speaker: 'dross', once: true, text: 'C' },
+  ];
+
+  it('候補から1つだけ返し、いくつか回すと両方出る', () => {
+    const book = new DialogueBook(lines);
+    const rng = createRng(1);
+    const seen = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      const r = book.takeOne('pool', rng);
+      expect(r).toHaveLength(1);
+      seen.add(r[0].id);
+    }
+    expect(seen).toEqual(new Set(['a', 'b']));
+  });
+
+  it('一度きりの台詞は二度目は出ない', () => {
+    const book = new DialogueBook(lines);
+    const rng = createRng(2);
+    expect(book.takeOne('one', rng)).toHaveLength(1);
+    expect(book.takeOne('one', rng)).toHaveLength(0);
   });
 });

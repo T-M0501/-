@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import layout from '../data/layout.json';
 import { BootScene } from './scenes/BootScene';
 import { PlayScene } from './scenes/PlayScene';
+import { RebirthScene } from './scenes/RebirthScene';
 
 new Phaser.Game({
   type: Phaser.AUTO,
@@ -13,5 +14,5 @@ new Phaser.Game({
     width: layout.gameWidth,
     height: layout.gameHeight,
   },
-  scene: [BootScene, PlayScene],
+  scene: [BootScene, PlayScene, RebirthScene],
 });

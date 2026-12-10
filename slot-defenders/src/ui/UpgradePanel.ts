@@ -5,9 +5,22 @@ import {
   describeEffect,
   isMaxed,
   levelOf,
+  type Priced,
   type UpgradeDef,
   type UpgradeLevels,
 } from '../systems/upgrade/upgrades';
+
+/** パネルに並べられる強化（コインの強化と、結晶の永久強化） */
+export type PanelDef = Priced & { name: string; icon?: string };
+
+export interface UpgradePanelOptions<T extends PanelDef> {
+  title: string;
+  /** 通貨の名前（値段の横に出す。空なら数字だけ） */
+  currency: string;
+  describe: (def: T, level: number) => string;
+  /** 閉じるボタンを出すか */
+  closable: boolean;
+}
 
 export interface UpgradePanelLayout {
   top: number;
@@ -22,28 +35,41 @@ export interface UpgradePanelLayout {
   fontSize: number;
 }
 
-interface Row {
-  def: UpgradeDef & { icon?: string };
+interface Row<T> {
+  def: T;
   title: Phaser.GameObjects.Text;
   effect: Phaser.GameObjects.Text;
   buyBg: Phaser.GameObjects.Rectangle;
   buyText: Phaser.GameObjects.Text;
 }
 
-/** コインで強化する画面。戦場の上に重ねて出す（開いている間もゲームは進む） */
-export class UpgradePanel {
+const COIN_OPTIONS: UpgradePanelOptions<PanelDef> = {
+  title: '強化（コイン）',
+  currency: '',
+  describe: (def, lv) => describeEffect(def as UpgradeDef, lv),
+  closable: true,
+};
+
+/**
+ * 強化を買う画面。戦場の上に重ねて出す（開いている間もゲームは進む）。
+ * 転生画面では、結晶の永久強化にも使う
+ */
+export class UpgradePanel<T extends PanelDef = UpgradeDef & { icon?: string }> {
   private readonly container: Phaser.GameObjects.Container;
-  private readonly rows: Row[] = [];
+  private readonly rows: Row<T>[] = [];
+  private readonly opts: UpgradePanelOptions<T>;
 
   constructor(
     scene: Phaser.Scene,
-    defs: readonly (UpgradeDef & { icon?: string })[],
+    defs: readonly T[],
     lay: UpgradePanelLayout,
     font: string,
     depth: number,
-    onBuy: (def: UpgradeDef) => void,
+    onBuy: (def: T) => void,
     onClose: () => void,
+    opts?: UpgradePanelOptions<T>,
   ) {
+    this.opts = opts ?? (COIN_OPTIONS as unknown as UpgradePanelOptions<T>);
     const L = lay;
     const width = L.right - L.left;
     this.container = scene.add.container(0, 0).setDepth(depth).setVisible(false);
@@ -59,7 +85,7 @@ export class UpgradePanel {
     const titleY = L.top + L.titleHeight / 2;
     this.container.add(
       scene.add
-        .text(L.left + 20, titleY, '強化（コイン）', { fontFamily: font, fontSize: `${L.fontSize + 6}px`, color: '#f5c96a' })
+        .text(L.left + 20, titleY, this.opts.title, { fontFamily: font, fontSize: `${L.fontSize + 6}px`, color: '#f5c96a' })
         .setOrigin(0, 0.5),
     );
     const closeBg = scene.add
@@ -67,10 +93,14 @@ export class UpgradePanel {
       .setStrokeStyle(2, 0xd9a441)
       .setInteractive({ useHandCursor: true });
     closeBg.on('pointerdown', onClose);
-    this.container.add(closeBg);
-    this.container.add(
-      scene.add.text(closeBg.x, titleY, '閉じる', { fontFamily: font, fontSize: `${L.fontSize}px`, color: '#fff2d0' }).setOrigin(0.5),
-    );
+    if (this.opts.closable) {
+      this.container.add(closeBg);
+      this.container.add(
+        scene.add.text(closeBg.x, titleY, '閉じる', { fontFamily: font, fontSize: `${L.fontSize}px`, color: '#fff2d0' }).setOrigin(0.5),
+      );
+    } else {
+      closeBg.destroy();
+    }
 
     defs.forEach((def, i) => {
       const cy = L.top + L.titleHeight + L.rowHeight * i + L.rowHeight / 2;
@@ -118,8 +148,9 @@ export class UpgradePanel {
       const lv = levelOf(levels, r.def.id);
       const maxed = isMaxed(r.def, levels);
       setIfChanged(r.title, `${r.def.name}  Lv ${lv}`);
-      setIfChanged(r.effect, lv > 0 ? describeEffect(r.def, lv) : `次：${describeEffect(r.def, 1)}`);
-      setIfChanged(r.buyText, maxed ? '最大' : `${costFor(r.def, lv)}`);
+      const d = this.opts.describe;
+      setIfChanged(r.effect, lv > 0 ? d(r.def, lv) : `次：${d(r.def, 1)}`);
+      setIfChanged(r.buyText, maxed ? '最大' : `${costFor(r.def, lv)}${this.opts.currency}`);
       const ok = canBuy(r.def, levels, coins);
       r.buyBg.setFillStyle(ok ? 0x5a2a14 : 0x2b2620);
       r.buyText.setColor(ok ? '#f5c96a' : '#7d705c');

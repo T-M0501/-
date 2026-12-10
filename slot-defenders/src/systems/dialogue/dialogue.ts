@@ -1,5 +1,7 @@
 // 台詞の選び方とフリガナの読み取り。Phaserに依存しない。
 
+import type { Rng } from '../rng';
+
 export interface RubySegment {
   text: string;
   /** フリガナ（なければ undefined） */
@@ -59,6 +61,15 @@ export class DialogueBook {
       out.push(l);
     }
     return out;
+  }
+
+  /** 候補の中から1つだけ選ぶ（同じ状況の台詞がいくつかあるとき）。一度きりの台詞は、まだ出していないものだけ */
+  takeOne(trigger: string, rng: Rng): DialogueLine[] {
+    const c = this.lines.filter((l) => l.trigger === trigger && !(l.once && this.seen.has(l.id)));
+    if (c.length === 0) return [];
+    const l = rng.pick(c);
+    this.seen.add(l.id);
+    return [l];
   }
 
   /** まだ出していないチュートリアルがあるか */

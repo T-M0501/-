@@ -31,6 +31,10 @@ export class BootScene extends Phaser.Scene {
     for (const [key, path] of Object.entries(presentationData.images)) this.load.image(`fx_${key}`, path);
     // ステージの背景（絵が届いたものだけ。無いステージは PlayScene が色で代用する）
     for (const [id, st] of Object.entries(slotData.stages)) if (st.image) this.load.image(`stage_${id}`, st.image);
+    // 零時質店（転生画面）の背景とドロス（絵が届いたら layout.json に書く。無ければ RebirthScene が仮の絵を描く）
+    const shop = layout.shop as { background: string | null; portraitImage: string | null };
+    if (shop.background) this.load.image('shop_bg', shop.background);
+    if (shop.portraitImage) this.load.image('dross', shop.portraitImage);
   }
 
   create(): void {
@@ -45,6 +49,13 @@ export class BootScene extends Phaser.Scene {
     for (const s of symbolData.symbols) {
       const ph = (s as { placeholder?: { body: string; rim: string; mark: string } }).placeholder;
       if (!s.image && ph) this.drawPlaceholderValve(`sym_${s.id}`, Number(ph.body), Number(ph.rim), Number(ph.mark));
+    }
+    // 開発・確認用：?shop=1 で、いきなり零時質店（転生画面）を開く。到達階層は ?floor=（無ければ12）
+    const params = new URLSearchParams(location.search);
+    if (params.get('shop')) {
+      const maxFloor = Math.max(1, Number(params.get('floor')) || 12);
+      this.scene.start('Rebirth', { run: { maxFloor, midBosses: maxFloor >= 5 ? 1 : 0, bigBosses: maxFloor >= 10 ? 1 : 0, coins: 500, manual: false } });
+      return;
     }
     this.scene.start('Play');
   }

@@ -9,6 +9,7 @@ import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import upgradeData from '../../data/upgrades.json';
+import metaData from '../../data/meta.json';
 import {
   Battle,
   bossTypeForFloor,
@@ -19,7 +20,18 @@ import {
   type EnemyDef,
   type UnitDef,
 } from '../systems/battle/battle';
-import { DialogueBook, type DialogueLine } from '../systems/dialogue/dialogue';
+import { type DialogueBook } from '../systems/dialogue/dialogue';
+import {
+  canRebirthManually,
+  ceilingFor,
+  combineModifiers,
+  gemsFor,
+  metaModifiers,
+  startFloorFor,
+  type MetaConfig,
+  type MetaModifiers,
+  type RunSummary,
+} from '../systems/meta/meta';
 import { createRng, type Rng } from '../systems/rng';
 import { aimPress, chooseStop } from '../systems/slot/control';
 import { pickEffect, situationOf, type EffectDef, type PresentationConfig } from '../systems/slot/presentation';
@@ -38,6 +50,7 @@ import { BattleView } from '../ui/BattleView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
+import { getBook, getMeta, takeCarry } from './session';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
@@ -52,6 +65,7 @@ const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
 const unitById = new Map(units.map((u) => [u.id, u]));
 const enemyById = new Map(enemies.map((e) => [e.id, e]));
 const upgradeDefs = upgradeData.upgrades as (UpgradeDef & { icon: string })[];
+const metaCfg = metaData as MetaConfig;
 const bossCfg = bossData as BossConfig;
 const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
 /** 図柄ID → ボスのリールを止める数（歯車など） */
@@ -68,7 +82,7 @@ export class PlayScene extends Phaser.Scene {
   private coins = 0;
   private levels: UpgradeLevels = {};
   private modifiers: Modifiers = computeModifiers(upgradeDefs, {});
-  private upgradePanel!: UpgradePanel;
+  private upgradePanel!: UpgradePanel<UpgradeDef & { icon: string }>;
   private auto = false;
   private spinning = false;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
@@ -105,6 +119,19 @@ export class PlayScene extends Phaser.Scene {
   private lastReplay = false;
   /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
   private forcedEffects: string[] = [];
+  /** 結晶で買った永久強化の効果（転生しても残る） */
+  private meta!: MetaModifiers;
+  /** この周で到達した最高の階層と、倒したボスの数（転生のときの結晶の計算に使う） */
+  private runMaxFloor = 1;
+  private runStartFloor = 1;
+  private midKills = 0;
+  private bigKills = 0;
+  /** 転生に向かっている（時計の巻き戻し中） */
+  private rebirthing = false;
+  private rebirthButton!: Phaser.GameObjects.Container;
+  private rebirthLabel!: Phaser.GameObjects.Text;
+  /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
+  private rebirthConfirmAt = -Infinity;
 
   constructor() {
     super('Play');
@@ -113,9 +140,23 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     // TODO(仕様未定): セーブを作るときに、シードの扱い（毎回変えるか、保存するか）を決める
     this.rng = createRng(Date.now() >>> 0);
-    this.coins = slotData.startCoins;
+    // 転生してきたときは、朝に持ち越したコインと永久強化を受け取る
+    const metaState = getMeta(this.registry);
+    this.meta = metaModifiers(metaCfg, metaState.levels);
+    this.coins = slotData.startCoins + takeCarry(this.registry);
     this.levels = {};
-    this.modifiers = computeModifiers(upgradeDefs, this.levels);
+    this.modifiers = this.currentModifiers();
+    // シーンを始め直したときに前の周の状態が残らないよう、ここで戻す
+    this.auto = false;
+    this.spinning = false;
+    this.autoTimer = null;
+    this.stopTimers = [];
+    this.manualStop = false;
+    this.decided = [];
+    this.rebirthing = false;
+    this.rebirthConfirmAt = -Infinity;
+    this.midKills = 0;
+    this.bigKills = 0;
     this.reels = [];
     this.cellRects = [];
     this.spinCount = 0;
@@ -126,7 +167,12 @@ export class PlayScene extends Phaser.Scene {
     const bg = this.add.image(W / 2, H / 2, 'bg');
     bg.setScale(Math.max(W / bg.width, H / bg.height));
     this.bg = bg;
-    this.machine = new SlotMachine(lotteryCfg, bonusDefs, rareRoles, { big: 'big', reg: 'reg' });
+    this.machine = new SlotMachine(
+      { ...lotteryCfg, ceilingSpins: ceilingFor(metaCfg, lotteryCfg.ceilingSpins, this.meta) },
+      bonusDefs,
+      rareRoles,
+      { big: 'big', reg: 'reg' },
+    );
     this.plan = null;
     this.lastReplay = false;
 
@@ -136,7 +182,11 @@ export class PlayScene extends Phaser.Scene {
     this.createButtons();
 
     // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
-    const startFloor = Math.max(1, Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 1));
+    const devFloor = Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 0);
+    const metaFloor = startFloorFor(metaState, this.meta, (f) => bossTypeForFloor(bossCfg, f) !== null);
+    const startFloor = Math.max(1, devFloor || metaFloor);
+    this.runMaxFloor = startFloor;
+    this.runStartFloor = startFloor;
     // 開発・確認用：?flag=big / ?flag=reg で、ボーナスが当たって告知された状態から始める
     const params = new URLSearchParams(location.search);
     const flag = params.get('flag');
@@ -148,6 +198,7 @@ export class PlayScene extends Phaser.Scene {
       this.setLamp(true);
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
+    this.battle.setModifiers(this.modifiers);
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
       displayHeight: (side, kind) =>
@@ -172,8 +223,9 @@ export class PlayScene extends Phaser.Scene {
       depth: HUD_DEPTH + 30,
       speakers: dialogueData.speakers,
     });
-    this.book = new DialogueBook(dialogueData.lines as DialogueLine[]);
+    this.book = getBook(this.registry);
     this.createRetryButton();
+    this.createRebirthButton();
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -185,23 +237,35 @@ export class PlayScene extends Phaser.Scene {
       () => this.upgradePanel.setOpen(false),
     );
 
-    this.events.on(Phaser.Scenes.Events.UPDATE, (_t: number, dt: number) => {
-      // タブの切り替え直後などに、一度に大きく進みすぎないようにする
-      const step = Math.min(dt, 100);
-      for (const r of this.reels) r.update(step);
-      const events = this.battle.step(step);
-      this.handleBattleEvents(events);
-      this.battleView.sync(this.battle.fighters, step);
-      this.battleView.playEvents(events);
-      this.updateHud();
-      this.upgradePanel.refresh(this.levels, this.coins);
-      this.dialogue.update(step);
-      if (this.book.hasUnseen('canUpgrade') && upgradeDefs.some((d) => canBuy(d, this.levels, this.coins))) {
-        this.say('canUpgrade');
-      }
-    });
+    // シーンを始め直しても、毎フレームの処理が二重にならないよう、終わるときに外す
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.tick, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this));
 
-    this.say('start');
+    this.say(metaState.rebirths > 0 ? 'rebirthStart' : 'start');
+  }
+
+  private tick(_t: number, dt: number): void {
+    // タブの切り替え直後などに、一度に大きく進みすぎないようにする
+    const step = Math.min(dt, 100);
+    for (const r of this.reels) r.update(step);
+    // 転生に向かっている間は、戦場を止める
+    const events = this.rebirthing ? [] : this.battle.step(step);
+    this.handleBattleEvents(events);
+    this.battleView.sync(this.battle.fighters, step);
+    this.battleView.playEvents(events);
+    this.updateHud();
+    this.upgradePanel.refresh(this.levels, this.coins);
+    this.dialogue.update(step);
+    if (this.book.hasUnseen('canUpgrade') && upgradeDefs.some((d) => canBuy(d, this.levels, this.coins))) {
+      this.say('canUpgrade');
+    }
+    const b = this.battle;
+    if (b.state === 'fighting' && b.baseHp < b.maxBaseHp * 0.25) this.say('baseLow');
+  }
+
+  /** その周のコインの強化と、永久強化を合わせた効果 */
+  private currentModifiers(): Modifiers {
+    return combineModifiers(computeModifiers(upgradeDefs, this.levels), this.meta, units.map((u) => u.id));
   }
 
   /** きっかけに合う台詞を出す（チュートリアルは一度だけ） */
@@ -566,7 +630,7 @@ export class PlayScene extends Phaser.Scene {
     if (!r) return;
     this.levels = r.levels;
     this.coins = r.coins;
-    this.modifiers = computeModifiers(upgradeDefs, this.levels);
+    this.modifiers = this.currentModifiers();
     this.battle.setModifiers(this.modifiers);
     this.say('firstUpgrade');
   }
@@ -589,6 +653,8 @@ export class PlayScene extends Phaser.Scene {
           const bossType = this.bossIds.get(e.id);
           if (bossType) {
             this.bossIds.delete(e.id);
+            if (bossType === 'big') this.bigKills++;
+            else this.midKills++;
             this.showBanner(bossType === 'big' ? '番人 撃破！' : '定刻列車 撃破！', '#f5c96a');
             this.say(bossType === 'big' ? 'bigBossDefeat' : 'midBossDefeat');
           }
@@ -599,6 +665,8 @@ export class PlayScene extends Phaser.Scene {
           this.say('firstBaseHit');
           break;
         case 'floorStart': {
+          this.runMaxFloor = Math.max(this.runMaxFloor, e.floor);
+          if (canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor)) this.say('canRebirth');
           const type = bossTypeForFloor(bossCfg, e.floor);
           const farm = this.battle.farming ? '（周回）' : '';
           this.showBanner(type ? `階層 ${e.floor}\n${type === 'big' ? '大ボス' : '中ボス'}` : `階層 ${e.floor}${farm}`, type ? '#ff9a7a' : '#f0d9a8');
@@ -628,8 +696,10 @@ export class PlayScene extends Phaser.Scene {
             this.say('bossFailed');
             this.say('bossFailedFirst');
           } else {
-            // TODO(仕様未定): S6で転生を作るまでは、同じ階層をやり直す
-            this.showBanner(`拠点が破壊された\n階層 ${e.floor} をやり直す`, '#ff7a5c');
+            // 拠点が壊れたら、塔が一日を巻き戻す（転生）
+            this.showBanner(`拠点が破壊された`, '#ff7a5c');
+            this.say('rebirthDefeat');
+            this.beginRebirth(false);
           }
           break;
         default:
@@ -670,6 +740,86 @@ export class PlayScene extends Phaser.Scene {
       if (this.battle.retryBoss()) this.battleView.clear();
     });
     this.retryButton = this.add.container(r.x, r.y, [bg, text]).setDepth(HUD_DEPTH + 5).setVisible(false);
+  }
+
+  /** 自分から転生するボタン（決まった階層に届いたら出る）。2回押すと転生する */
+  private createRebirthButton(): void {
+    const r = layout.rebirthButton;
+    const bg = this.add
+      .rectangle(0, 0, r.width, r.height, 0x3a2550, 0.95)
+      .setStrokeStyle(3, 0xc9a8e8)
+      .setInteractive({ useHandCursor: true });
+    this.rebirthLabel = this.add
+      .text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${r.fontSize}px`,
+        color: '#fff2d0',
+        stroke: '#000',
+        strokeThickness: 4,
+        align: 'center',
+      })
+      .setOrigin(0.5);
+    bg.on('pointerdown', () => {
+      if (this.rebirthing) return;
+      if (this.time.now - this.rebirthConfirmAt <= r.confirmMs) {
+        this.beginRebirth(true);
+      } else {
+        this.rebirthConfirmAt = this.time.now;
+      }
+    });
+    this.rebirthButton = this.add.container(r.x, r.y, [bg, this.rebirthLabel]).setDepth(HUD_DEPTH + 5).setVisible(false);
+  }
+
+  private runSummary(manual: boolean): RunSummary {
+    return { maxFloor: this.runMaxFloor, midBosses: this.midKills, bigBosses: this.bigKills, coins: this.coins, manual };
+  }
+
+  /** 転生：時計の針を逆に回して、零時質店へ */
+  private beginRebirth(manual: boolean): void {
+    if (this.rebirthing) return;
+    this.rebirthing = true;
+    const run = this.runSummary(manual);
+    // 回転とオートを止める
+    this.auto = false;
+    this.autoTimer?.remove();
+    this.autoTimer = null;
+    this.clearStopTimers();
+    this.refreshButtons();
+    this.upgradePanel.setOpen(false);
+
+    const rw = layout.rewind;
+    const W = layout.gameWidth;
+    const H = layout.gameHeight;
+    const depth = HUD_DEPTH + 40;
+    this.time.delayedCall(manual ? 0 : rw.delayMs, () => {
+      const shade = this.add.rectangle(0, 0, W, H, 0x000000, 1).setOrigin(0, 0).setAlpha(0).setDepth(depth);
+      const face = this.add.graphics().setDepth(depth + 1).setAlpha(0);
+      const R = rw.clockRadius;
+      face.lineStyle(6, 0xd9a441, 1).strokeCircle(W / 2, H / 2, R);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        face.lineBetween(W / 2 + Math.sin(a) * (R - 18), H / 2 - Math.cos(a) * (R - 18), W / 2 + Math.sin(a) * (R - 4), H / 2 - Math.cos(a) * (R - 4));
+      }
+      const hand = this.add.rectangle(W / 2, H / 2, 8, R - 24, 0xd9a441).setOrigin(0.5, 1).setDepth(depth + 2).setAlpha(0);
+      const hourHand = this.add.rectangle(W / 2, H / 2, 10, R * 0.55, 0xd9a441).setOrigin(0.5, 1).setDepth(depth + 2).setAlpha(0);
+      this.tweens.add({ targets: [shade], alpha: 0.9, duration: rw.fadeMs });
+      this.tweens.add({ targets: [face, hand, hourHand], alpha: 1, duration: rw.fadeMs });
+      // 針が逆に回り、零時で止まる
+      hand.rotation = Math.PI * 1.3;
+      hourHand.rotation = Math.PI * 0.6;
+      this.tweens.add({ targets: hand, rotation: -Math.PI * 6, duration: rw.spinMs, ease: 'Cubic.easeOut', delay: rw.fadeMs / 2 });
+      this.tweens.add({
+        targets: hourHand,
+        rotation: -Math.PI * 2,
+        duration: rw.spinMs,
+        ease: 'Cubic.easeOut',
+        delay: rw.fadeMs / 2,
+        onComplete: () => {
+          this.cameras.main.fadeOut(400, 0, 0, 0);
+          this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start('Rebirth', { run }));
+        },
+      });
+    });
   }
 
   private createHud(): void {
@@ -744,7 +894,15 @@ export class PlayScene extends Phaser.Scene {
     const b = this.battle;
     this.coinText.setText(`コイン ${this.coins}`);
     this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
-    this.retryButton.setVisible(b.farming);
+    this.retryButton.setVisible(b.farming && !this.rebirthing);
+    const canRebirth = !this.rebirthing && canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor);
+    this.rebirthButton.setVisible(canRebirth);
+    if (canRebirth) {
+      const confirming = this.time.now - this.rebirthConfirmAt <= layout.rebirthButton.confirmMs;
+      const gems = gemsFor(metaCfg, this.runSummary(true)).total;
+      const label = confirming ? 'もう一度押すと\n転生' : `転生\n結晶 +${gems}`;
+      if (this.rebirthLabel.text !== label) this.rebirthLabel.setText(label);
+    }
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
     this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);

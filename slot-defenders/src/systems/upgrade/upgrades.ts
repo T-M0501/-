@@ -1,17 +1,21 @@
 // コインで買う強化（その周の中だけ有効）。Phaserに依存しない。
-// TODO(仕様未定): S6の転生で、強化レベルを0に戻す（コインは一部だけ残す）
+// 転生すると、レベルは0に戻る（コインの一部だけが朝に残る。src/systems/meta/）
 
 export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed';
 
-export interface UpgradeDef {
+/** 値段の決まり（コインの強化と、結晶の永久強化で共通） */
+export interface Priced {
   id: string;
+  baseCost: number;
+  costGrowth: number;
+  maxLevel: number;
+}
+
+export interface UpgradeDef extends Priced {
   kind: UpgradeKind;
   name: string;
   /** kind が unitLevel のとき、対象のユニット */
   unit?: string;
-  baseCost: number;
-  costGrowth: number;
-  maxLevel: number;
   /**
    * unitLevel: 1レベルごとの体力・攻撃の上乗せ（0.15 = +15%）
    * maxUnits: 1レベルごとの最大ユニット数の増加
@@ -38,21 +42,21 @@ export function levelOf(levels: UpgradeLevels, id: string): number {
 }
 
 /** 今のレベルから1つ上げるのに必要なコイン */
-export function costFor(def: UpgradeDef, level: number): number {
+export function costFor(def: Priced, level: number): number {
   return Math.round(def.baseCost * Math.pow(def.costGrowth, level));
 }
 
-export function isMaxed(def: UpgradeDef, levels: UpgradeLevels): boolean {
+export function isMaxed(def: Priced, levels: UpgradeLevels): boolean {
   return levelOf(levels, def.id) >= def.maxLevel;
 }
 
-export function canBuy(def: UpgradeDef, levels: UpgradeLevels, coins: number): boolean {
+export function canBuy(def: Priced, levels: UpgradeLevels, coins: number): boolean {
   return !isMaxed(def, levels) && coins >= costFor(def, levelOf(levels, def.id));
 }
 
 /** 買えれば、新しいレベルと残りのコインを返す。買えなければ null */
 export function buy(
-  def: UpgradeDef,
+  def: Priced,
   levels: UpgradeLevels,
   coins: number,
 ): { levels: UpgradeLevels; coins: number } | null {
