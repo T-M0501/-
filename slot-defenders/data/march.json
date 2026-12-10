@@ -13,8 +13,8 @@
     "groupPer100m": 1,
     "groupMax": 6,
     "maxAlive": 30,
-    "hpGrowthPer100m": 0.35,
-    "atkGrowthPer100m": 0.22,
+    "hpGrowthPer100m": 0.5,
+    "atkGrowthPer100m": 0.35,
     "coinGrowthPer100m": 0.12,
     "mPerFloor": 100
   },
