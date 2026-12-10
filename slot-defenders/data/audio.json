@@ -50,6 +50,10 @@
     "bossReel":   { "wave": "square", "freq": 300, "dur": 0.05, "gain": 0.1, "filter": 1500 },
     "jam":        { "wave": "square", "freq": 1200, "freqEnd": 400, "dur": 0.15, "gain": 0.15, "filter": 3000 },
     "strike":     { "wave": "noise", "dur": 0.9, "gain": 0.4, "filter": 3000, "attack": 0.01 },
+    "cannon": { "wave": "noise", "dur": 0.32, "gain": 0.32, "filter": 650, "then": "thump" },
+    "thump": { "wave": "sine", "freq": 95, "freqEnd": 34, "dur": 0.32, "gain": 0.42 },
+    "explode": { "wave": "noise", "dur": 0.9, "gain": 0.42, "filter": 420, "then": "thump" },
+    "slash": { "wave": "noise", "dur": 0.12, "gain": 0.24, "filter": 3200 },
     "heal":       { "wave": "sine", "freq": 523, "dur": 0.2, "gain": 0.2, "notes": [0, 4, 7], "step": 0.1 },
     "button":     { "wave": "square", "freq": 600, "freqEnd": 400, "dur": 0.04, "gain": 0.15, "filter": 2000 },
     "buy":        { "wave": "triangle", "freq": 988, "dur": 0.1, "gain": 0.22, "notes": [0, 5], "step": 0.07 }

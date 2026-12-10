@@ -49,7 +49,7 @@ import {
   type SymbolDef,
 } from '../systems/slot/slot';
 import { buy, canBuy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
-import { BattleView } from '../ui/BattleView';
+import { BattleView, type AttackConfig } from '../ui/BattleView';
 import { FieldView, type FieldFx } from '../ui/FieldView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
@@ -257,12 +257,18 @@ export class PlayScene extends Phaser.Scene {
       wallBarWidth: layout.battleView.wallBarWidth,
       wallSpan: layout.battleView.wallSpan,
       motion: layout.battleView.motion,
+      attack: layout.battleView.attack as unknown as AttackConfig,
       rankColor: (rank) => Number(rarityCfg.colors[rank] ?? '0xffffff'),
       topRank: rarityCfg.names.length - 1,
       faceRight: (side, kind) =>
         ((side === 'ally' ? unitById.get(kind) : (enemyById.get(kind) ?? bossById.get(kind))) as { faceRight?: boolean } | undefined)
           ?.faceRight,
     }, this.field);
+    // 攻撃の音は、構えのあと打つ瞬間に鳴らす
+    this.battleView.onStrike = (style, side) => {
+      if (side === 'enemy') sfx.play(style === 'boss' ? 'cannon' : 'enemyHit');
+      else sfx.play(style === 'zap' ? 'zap' : style === 'cannon' ? 'cannon' : style === 'gun' ? 'shot' : 'melee');
+    };
     this.field.lookAtBase(1500);
 
     const dl = layout.dialogue;
@@ -777,11 +783,17 @@ export class PlayScene extends Phaser.Scene {
           }
           this.say('notice');
           break;
-        case 'bonusStart':
+        case 'bonusStart': {
+          // ボーナスの始まり：台と戦場がそろって揺れ、光る
+          const [ms, k] = (layout.battleView.attack.shake as Record<string, number[]>).bonus;
+          this.cameras.main.shake(ms, k);
+          this.field.camera.shake(ms, k);
+          this.field.camera.flash(400, 255, 210, 90);
           this.setLamp(false);
           this.showBanner(e.bonus === 'big' ? '七の刻' : '蒸気噴出', e.bonus === 'big' ? '#ffd34d' : '#9fe8e0');
           this.say(e.bonus === 'big' ? 'bigStart' : 'regStart');
           break;
+        }
         case 'bonusEnd':
           this.showBanner(`${e.bonus === 'big' ? '七の刻' : '蒸気噴出'} 終了`, '#f0d9a8');
           this.say('bonusEnd');
@@ -908,17 +920,8 @@ export class PlayScene extends Phaser.Scene {
   private playBattleSounds(events: readonly BattleEvent[]): void {
     for (const e of events) {
       switch (e.type) {
-        case 'attack': {
-          if (e.side === 'enemy') {
-            sfx.play('enemyHit');
-            break;
-          }
-          const f = this.battle.fighters.find((x) => x.id === e.id);
-          sfx.play(f?.kind === 'tesla' ? 'zap' : f && f.range < layout.battleView.motion.meleeRange ? 'melee' : 'shot');
-          break;
-        }
         case 'death':
-          sfx.play('death');
+          sfx.play(this.bossIds.has(e.id) ? 'explode' : 'death');
           break;
         case 'baseHit':
           sfx.play('baseHit');

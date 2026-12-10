@@ -22,6 +22,28 @@ export interface BattleViewOptions {
   rankColor: (rank: number) => number;
   /** いちばん上のランク（試作型）。専用の絵（unit_〇〇_proto）があれば差し替える */
   topRank: number;
+  /** 攻撃のしかた（layout.json の battleView.attack） */
+  attack: AttackConfig;
+}
+
+export type AttackStyle = 'gun' | 'cannon' | 'zap' | 'swing' | 'bite' | 'drill' | 'boss';
+
+export interface AttackConfig {
+  styles: Record<string, AttackStyle>;
+  windupMs: number;
+  strikeMs: number;
+  swingDeg: number;
+  windBackPx: number;
+  lungePx: number;
+  recoilPx: number;
+  bossLungePx: number;
+  bulletMs: number;
+  shellMs: number;
+  shellArc: number;
+  boltMs: number;
+  damageText: { size: number; allyColor: string; enemyColor: string; riseMs: number };
+  shake: Record<string, [number, number]>;
+  maxParticles: number;
 }
 
 export interface Motion {
@@ -66,6 +88,7 @@ interface FighterSprite {
   /** 前を向く向き（味方 +1、敵 -1） */
   dir: number;
   melee: boolean;
+  style: AttackStyle;
   /** 出てからの時間、攻撃してからの時間、当たってからの時間 */
   age: number;
   kickAt: number;
@@ -85,6 +108,9 @@ const BAR_WIDTH = 44;
 export class BattleView {
   private sprites = new Map<number, FighterSprite>();
   private spinTick = 0;
+  private particles = 0;
+  /** 攻撃の型ごとの、当たる瞬間（構え・振りかぶりのあと）に鳴らす音などを受け取る */
+  onStrike: ((style: AttackStyle, side: Fighter['side']) => void) | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -135,16 +161,9 @@ export class BattleView {
   playEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
       switch (e.type) {
-        case 'attack': {
-          const atk = this.sprites.get(e.id);
-          if (atk) atk.kickAt = 0;
-          const tgt = this.sprites.get(e.targetId);
-          if (tgt) tgt.hitAt = 0;
-          const a = this.at(e.x1, e.y1);
-          const b = this.at(e.x2, e.y2);
-          this.tracer(a.x, a.y, b.x, b.y, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
+        case 'attack':
+          this.playAttack(e);
           break;
-        }
         case 'merge': {
           const sp = this.sprites.get(e.id);
           if (sp) {
@@ -154,12 +173,31 @@ export class BattleView {
           }
           break;
         }
-        case 'death':
+        case 'death': {
+          const p = this.at(e.x, e.y);
+          const s = this.sprites.get(e.id);
+          const h = s?.height ?? 100;
+          if (s?.boss) {
+            // ボスの最期：何度も爆ぜて、画面が大きく揺れる
+            const [ms, k] = this.opt.attack.shake.bossDeath;
+            this.field.camera.shake(ms, k);
+            this.field.camera.flash(300, 255, 200, 120);
+            for (let i = 0; i < 5; i++) {
+              this.scene.time.delayedCall(i * 110, () =>
+                this.explosion(p.x + Phaser.Math.Between(-60, 60), p.y - Phaser.Math.Between(20, h * 0.8), 70),
+              );
+            }
+          } else {
+            // 部品が飛び散り、煙が上がる
+            this.burst(p.x, p.y - h * 0.45, { count: 12, colors: [0x6a5a48, 0x8a7a60, 0x3a3028, 0xc89a50], speed: 120, size: 6, life: 520, gravity: 260 });
+            this.smoke(p.x, p.y - h * 0.3, 3, 26);
+          }
           if (e.side === 'enemy' && e.coins > 0) {
-            const p = this.at(e.x, e.y);
-            this.popText(p.x, p.y - 60, `+${e.coins}`, '#f5c96a');
+            this.burst(p.x, p.y - h * 0.6, { count: 6, colors: [0xffd34d, 0xfff0a0], speed: 90, size: 4, life: 500, gravity: -40 });
+            this.popText(p.x, p.y - h - 10, `+${e.coins}`, '#f5c96a');
           }
           break;
+        }
         case 'bossSpinStart': {
           const b = this.sprites.get(e.id)?.boss;
           if (b) {
@@ -273,6 +311,7 @@ export class BattleView {
       still: !!f.wall,
       dir: f.side === 'ally' ? 1 : -1,
       melee: f.range < this.opt.motion.meleeRange,
+      style: this.opt.attack.styles[f.kind] ?? (f.boss ? 'boss' : f.range < this.opt.motion.meleeRange ? 'swing' : 'gun'),
       age: 0,
       kickAt: -1,
       hitAt: -1,
@@ -327,12 +366,20 @@ export class BattleView {
       // 立ち止まって息をする（足もとは動かさず、縦にだけ伸び縮み）
       sy *= 1 + Math.sin((s.phase / M.breatheMs) * Math.PI * 2) * M.breathe;
     }
-    // 攻撃：近接は前へ踏みこみ、遠くを撃つ兵は反動で少し下がる
-    if (s.kickAt >= 0 && s.kickAt < M.kickMs) {
-      const k = Math.sin((s.kickAt / M.kickMs) * Math.PI);
-      ox += s.dir * (s.melee ? M.lungePx : -M.recoilPx) * k;
+    // 攻撃のモーション（構え・振りかぶり → 打つ）
+    let angle = s.boss ? s.img.angle : 0;
+    const A = this.opt.attack;
+    if (s.kickAt >= 0 && s.kickAt < A.windupMs + A.strikeMs) {
+      const m = this.attackPose(s, s.kickAt);
+      ox += m.ox;
+      oy += m.oy;
+      sx *= m.sx;
+      sy *= m.sy;
+      angle += m.angle;
+    } else if (s.kickAt >= 0) {
+      s.kickAt = -1;
     }
-    s.img.setPosition(x + ox, y + oy).setScale(s.scale * sx, s.scale * sy);
+    s.img.setPosition(x + ox, y + oy).setScale(s.scale * sx, s.scale * sy).setAngle(angle);
     // 当たった：一瞬白く光る
     const flashing = s.hitAt >= 0 && s.hitAt < M.hitFlashMs;
     if (flashing) s.img.setTintFill(0xffffff);
@@ -434,12 +481,306 @@ export class BattleView {
     });
   }
 
-  private tracer(x1: number, y1: number, x2: number, y2: number, color: number, splash: number): void {
-    const g = this.scene.add.graphics().setDepth(2000);
-    // 体の中ほどから撃つ
-    g.lineStyle(3, color, 0.9).lineBetween(x1, y1 - 30, x2, y2 - 30);
-    if (splash > 0) g.lineStyle(3, color, 0.7).strokeCircle(x2, y2 - 30, splash);
-    this.scene.tweens.add({ targets: g, alpha: 0, duration: 160, onComplete: () => g.destroy() });
+  // ---------- 攻撃 ----------
+
+  /**
+   * 攻撃の姿勢。t は攻撃を始めてからの時間。
+   * 前半（windupMs）で構える・振りかぶる、後半（strikeMs）で打って戻る
+   */
+  private attackPose(s: FighterSprite, t: number): { ox: number; oy: number; sx: number; sy: number; angle: number } {
+    const A = this.opt.attack;
+    const d = s.dir;
+    const pose = { ox: 0, oy: 0, sx: 1, sy: 1, angle: 0 };
+    if (t < A.windupMs) {
+      const k = Phaser.Math.Easing.Quadratic.Out(t / A.windupMs);
+      switch (s.style) {
+        case 'swing':
+        case 'boss':
+          // 武器を振りかぶる：後ろへ反り、少し沈む
+          pose.ox = -d * A.windBackPx * k;
+          pose.angle = -d * A.swingDeg * 0.7 * k;
+          pose.sy = 1 - 0.04 * k;
+          break;
+        case 'bite':
+        case 'drill':
+          // 身を縮めて溜める
+          pose.ox = -d * A.windBackPx * 0.7 * k;
+          pose.sx = 1 + 0.05 * k;
+          pose.sy = 1 - 0.08 * k;
+          break;
+        case 'zap':
+          // 力を溜めて、ふくらむ
+          pose.sx = pose.sy = 1 + 0.05 * k;
+          pose.oy = -3 * k;
+          break;
+        case 'gun':
+        case 'cannon':
+          // 構える：少しかがむ
+          pose.sy = 1 - 0.03 * k;
+          pose.angle = d * 2 * k;
+          break;
+      }
+      return pose;
+    }
+    // 打つ：一気に前へ、そのあと元へ戻る
+    const u = (t - A.windupMs) / A.strikeMs;
+    const k = u < 0.25 ? u / 0.25 : 1 - Phaser.Math.Easing.Quadratic.In((u - 0.25) / 0.75);
+    switch (s.style) {
+      case 'swing':
+        pose.ox = d * A.lungePx * k;
+        pose.angle = d * A.swingDeg * k;
+        break;
+      case 'boss':
+        pose.ox = d * A.bossLungePx * k;
+        pose.angle = d * A.swingDeg * 0.5 * k;
+        pose.sy = 1 + 0.03 * k;
+        break;
+      case 'bite':
+        pose.ox = d * A.lungePx * 1.2 * k;
+        pose.oy = -10 * Math.sin(u * Math.PI);
+        break;
+      case 'drill':
+        pose.ox = d * A.lungePx * k + Math.sin(t * 0.9) * 3 * k;
+        pose.oy = Math.cos(t * 1.1) * 2 * k;
+        break;
+      case 'zap':
+        pose.ox = -d * A.recoilPx * 0.6 * k;
+        pose.sx = pose.sy = 1 + 0.03 * (1 - u);
+        break;
+      case 'gun':
+        pose.ox = -d * A.recoilPx * k;
+        pose.angle = -d * 3 * k;
+        break;
+      case 'cannon':
+        pose.ox = -d * A.recoilPx * 1.8 * k;
+        pose.sy = 1 - 0.05 * k;
+        pose.angle = -d * 4 * k;
+        break;
+    }
+    return pose;
+  }
+
+  /** 攻撃のイベント：構えのあと、打つ瞬間に弾・稲妻・斬撃を出し、当たった相手を光らせる */
+  private playAttack(e: Extract<BattleEvent, { type: 'attack' }>): void {
+    const A = this.opt.attack;
+    const atk = this.sprites.get(e.id);
+    if (atk) atk.kickAt = 0;
+    const style: AttackStyle = atk?.style ?? 'gun';
+    const ally = e.side === 'ally';
+    this.scene.time.delayedCall(A.windupMs, () => {
+      // 攻撃した側・された側が消えていても、位置は今の絵（無ければ計算の位置）から出す
+      const a = this.sprites.get(e.id);
+      const tgt = this.sprites.get(e.targetId);
+      const pa = a ? { x: a.img.x, y: a.img.y } : this.at(e.x1, e.y1);
+      const pb = tgt ? { x: tgt.img.x, y: tgt.img.y } : this.at(e.x2, e.y2);
+      const ah = a?.height ?? 80;
+      const th = tgt?.height ?? 80;
+      const d = ally ? 1 : -1;
+      const muzzle = { x: pa.x + d * (a ? a.img.displayWidth * 0.42 : 30), y: pa.y - ah * 0.55 };
+      const hit = { x: pb.x - d * (tgt ? Math.min(tgt.img.displayWidth * 0.2, 30) : 10), y: pb.y - th * 0.5 };
+      const land = (delay: number, fn: () => void) => (delay > 0 ? this.scene.time.delayedCall(delay, fn) : fn());
+      const onHit = () => {
+        const t2 = this.sprites.get(e.targetId);
+        if (t2) t2.hitAt = 0;
+        this.damageText(hit.x, hit.y - th * 0.3, e.damage, ally);
+      };
+      this.onStrike?.(style, e.side);
+      switch (style) {
+        case 'gun':
+          this.muzzleFlash(muzzle.x, muzzle.y, 0xffd36b, 1);
+          this.bullet(muzzle.x, muzzle.y, hit.x, hit.y, 0xfff0b0, A.bulletMs);
+          land(A.bulletMs, () => {
+            this.burst(hit.x, hit.y, { count: 5, colors: [0xffe08a, 0xffffff], speed: 110, size: 3, life: 220, gravity: 0 });
+            onHit();
+          });
+          break;
+        case 'cannon':
+          this.muzzleFlash(muzzle.x, muzzle.y, 0xffa040, 1.8);
+          this.smoke(muzzle.x, muzzle.y, 3, 18);
+          this.shake('cannon');
+          this.shell(muzzle.x, muzzle.y, pb.x, pb.y - th * 0.3);
+          land(A.shellMs, () => {
+            this.explosion(pb.x, pb.y - th * 0.3, Math.max(40, e.splash * 1.2));
+            onHit();
+          });
+          break;
+        case 'zap': {
+          const hand = { x: pa.x + d * ah * 0.3, y: pa.y - ah * 0.7 };
+          this.lightning(hand.x, hand.y, hit.x, hit.y);
+          if (e.splash > 0) this.ring(pb.x, pb.y - th * 0.4, e.splash, 0x9fd3ff);
+          this.burst(hit.x, hit.y, { count: 7, colors: [0xbfe4ff, 0xffffff, 0x6ab0ff], speed: 150, size: 3, life: 260, gravity: 0 });
+          onHit();
+          break;
+        }
+        default: {
+          // 近接：斬撃の弧と火花
+          const big = style === 'boss';
+          this.slash(hit.x, hit.y, d, big ? 1.8 : 1, ally ? 0xffffff : 0xffb0a0);
+          this.burst(hit.x, hit.y, { count: big ? 14 : 7, colors: [0xffe08a, 0xffffff, 0xff9a50], speed: big ? 200 : 140, size: big ? 5 : 3, life: 300, gravity: 200 });
+          if (big || (style === 'swing' && ally)) this.shake(big ? 'boss' : 'swing');
+          onHit();
+          break;
+        }
+      }
+    });
+  }
+
+  private shake(key: string): void {
+    const s = this.opt.attack.shake[key];
+    if (s) this.field.camera.shake(s[0], s[1]);
+  }
+
+  private damageText(x: number, y: number, dmg: number, ally: boolean): void {
+    const D = this.opt.attack.damageText;
+    const t = this.scene.add
+      .text(x + Phaser.Math.Between(-10, 10), y, `${Math.max(1, Math.round(dmg))}`, {
+        fontFamily: this.opt.fontFamily,
+        fontSize: `${D.size}px`,
+        color: ally ? D.allyColor : D.enemyColor,
+        stroke: '#000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(2150)
+      .setScale(1.4);
+    this.scene.tweens.add({ targets: t, scale: 1, duration: 120, ease: 'Back.easeOut' });
+    this.scene.tweens.add({ targets: t, y: y - 34, alpha: 0, duration: D.riseMs, delay: 120, ease: 'Quad.easeIn', onComplete: () => t.destroy() });
+  }
+
+  /** 銃口の光（加算で光らせる） */
+  private muzzleFlash(x: number, y: number, color: number, size: number): void {
+    const g = this.scene.add.graphics().setDepth(2050).setBlendMode(Phaser.BlendModes.ADD);
+    g.fillStyle(color, 0.9).fillCircle(0, 0, 9 * size);
+    g.fillStyle(0xffffff, 1).fillCircle(0, 0, 4 * size);
+    g.fillStyle(color, 0.8).fillTriangle(0, -4 * size, 0, 4 * size, 22 * size, 0);
+    g.setPosition(x, y);
+    this.scene.tweens.add({ targets: g, alpha: 0, scale: 1.4, duration: 90, onComplete: () => g.destroy() });
+  }
+
+  /** 速い弾：短い光の筋が飛ぶ */
+  private bullet(x1: number, y1: number, x2: number, y2: number, color: number, ms: number): void {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const r = this.scene.add.rectangle(x1, y1, 22, 3, color).setDepth(2040).setRotation(ang).setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.tweens.add({ targets: r, x: x2, y: y2, duration: ms, onComplete: () => r.destroy() });
+  }
+
+  /** 砲弾：放物線を描いて飛ぶ */
+  private shell(x1: number, y1: number, x2: number, y2: number): void {
+    const A = this.opt.attack;
+    const c = this.scene.add.circle(x1, y1, 6, 0x2a2420).setStrokeStyle(2, 0xffb060).setDepth(2040);
+    const o = { t: 0 };
+    this.scene.tweens.add({
+      targets: o,
+      t: 1,
+      duration: A.shellMs,
+      onUpdate: () => c.setPosition(x1 + (x2 - x1) * o.t, y1 + (y2 - y1) * o.t - Math.sin(o.t * Math.PI) * A.shellArc),
+      onComplete: () => c.destroy(),
+    });
+  }
+
+  /** 爆発：光の球がふくらみ、火花と煙が出る */
+  private explosion(x: number, y: number, radius: number): void {
+    const g = this.scene.add.graphics().setDepth(2060).setBlendMode(Phaser.BlendModes.ADD).setPosition(x, y);
+    g.fillStyle(0xff7a20, 0.8).fillCircle(0, 0, radius * 0.6);
+    g.fillStyle(0xffe08a, 0.9).fillCircle(0, 0, radius * 0.3);
+    g.setScale(0.3);
+    this.scene.tweens.add({ targets: g, scale: 1.2, alpha: 0, duration: 320, ease: 'Quad.easeOut', onComplete: () => g.destroy() });
+    this.ring(x, y, radius, 0xffb060);
+    this.burst(x, y, { count: 12, colors: [0xffb060, 0xffe08a, 0x6a5a48, 0x3a3028], speed: 220, size: 5, life: 520, gravity: 320 });
+    this.smoke(x, y, 4, radius * 0.5);
+  }
+
+  private ring(x: number, y: number, radius: number, color: number): void {
+    const g = this.scene.add.graphics().setDepth(2055).setPosition(x, y);
+    g.lineStyle(4, color, 0.9).strokeEllipse(0, 0, radius * 2, radius * 0.9);
+    g.setScale(0.4);
+    this.scene.tweens.add({ targets: g, scale: 1, alpha: 0, duration: 300, ease: 'Quad.easeOut', onComplete: () => g.destroy() });
+  }
+
+  /** 稲妻：ぎざぎざの光を2重に描き、ちらつかせる */
+  private lightning(x1: number, y1: number, x2: number, y2: number): void {
+    const g = this.scene.add.graphics().setDepth(2050).setBlendMode(Phaser.BlendModes.ADD);
+    const pts: { x: number; y: number }[] = [];
+    const n = 7;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const jitter = i === 0 || i === n ? 0 : Phaser.Math.Between(-14, 14);
+      pts.push({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t + jitter });
+    }
+    const draw = (w: number, c: number, a: number) => {
+      g.lineStyle(w, c, a).beginPath().moveTo(pts[0].x, pts[0].y);
+      for (const p of pts.slice(1)) g.lineTo(p.x, p.y);
+      g.strokePath();
+    };
+    draw(9, 0x3a80ff, 0.5);
+    draw(3, 0xe8f4ff, 1);
+    g.fillStyle(0xbfe4ff, 0.8).fillCircle(x1, y1, 8);
+    this.scene.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: this.opt.attack.boltMs, ease: 'Stepped', easeParams: [3], onComplete: () => g.destroy() });
+  }
+
+  /** 近接の斬撃：三日月の弧 */
+  private slash(x: number, y: number, dir: number, size: number, color: number): void {
+    const g = this.scene.add.graphics().setDepth(2050).setBlendMode(Phaser.BlendModes.ADD).setPosition(x, y);
+    const r = 34 * size;
+    g.lineStyle(6 * size, color, 0.9);
+    g.beginPath();
+    g.arc(0, 0, r, dir > 0 ? -2.2 : Math.PI - 0.9, dir > 0 ? 0.9 : Math.PI + 2.2);
+    g.strokePath();
+    g.setScale(0.6);
+    this.scene.tweens.add({ targets: g, scale: 1.1, alpha: 0, duration: 200, ease: 'Quad.easeOut', onComplete: () => g.destroy() });
+  }
+
+  /** 煙：灰色の丸がふくらんで上がる */
+  private smoke(x: number, y: number, n: number, r: number): void {
+    for (let i = 0; i < n; i++) {
+      if (this.particles >= this.opt.attack.maxParticles) return;
+      this.particles++;
+      const c = this.scene.add.circle(x + Phaser.Math.Between(-10, 10), y, r * 0.5, 0x9a948a, 0.45).setDepth(2045);
+      this.scene.tweens.add({
+        targets: c,
+        y: y - Phaser.Math.Between(30, 60),
+        scale: 2,
+        alpha: 0,
+        duration: Phaser.Math.Between(500, 800),
+        onComplete: () => {
+          c.destroy();
+          this.particles--;
+        },
+      });
+    }
+  }
+
+  /** 火花や部品が飛び散る（数は maxParticles までにおさえる） */
+  private burst(
+    x: number,
+    y: number,
+    o: { count: number; colors: number[]; speed: number; size: number; life: number; gravity: number },
+  ): void {
+    for (let i = 0; i < o.count; i++) {
+      if (this.particles >= this.opt.attack.maxParticles) return;
+      this.particles++;
+      const ang = Math.random() * Math.PI * 2;
+      const v = o.speed * (0.4 + Math.random() * 0.8);
+      const life = o.life * (0.6 + Math.random() * 0.6);
+      const sec = life / 1000;
+      const dx = Math.cos(ang) * v * sec;
+      const dy = Math.sin(ang) * v * sec + 0.5 * o.gravity * sec * sec;
+      const col = o.colors[i % o.colors.length];
+      const p = this.scene.add.rectangle(x, y, o.size, o.size, col).setDepth(2045).setAngle(Math.random() * 90);
+      this.scene.tweens.add({
+        targets: p,
+        x: x + dx,
+        y: y + dy,
+        angle: p.angle + Phaser.Math.Between(-180, 180),
+        alpha: 0,
+        duration: life,
+        ease: 'Quad.easeOut',
+        onComplete: () => {
+          p.destroy();
+          this.particles--;
+        },
+      });
+    }
   }
 
   popText(x: number, y: number, text: string, color: string, size = 26): void {

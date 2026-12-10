@@ -129,7 +129,7 @@ export interface Fighter {
 
 export type BattleEvent =
   | { type: 'spawn'; fighter: Fighter }
-  | { type: 'attack'; id: number; targetId: number; side: Side; x1: number; y1: number; x2: number; y2: number; splash: number }
+  | { type: 'attack'; id: number; targetId: number; side: Side; x1: number; y1: number; x2: number; y2: number; splash: number; damage: number }
   | { type: 'death'; id: number; side: Side; x: number; y: number; coins: number }
   | { type: 'baseHit'; damage: number; x: number }
   | { type: 'floorStart'; floor: number }
@@ -785,7 +785,7 @@ export class Battle {
         if (Math.hypot(o.x - foe.x, o.y - foe.y) <= f.splash) o.hp -= atk;
       }
     }
-    events.push({ type: 'attack', id: f.id, targetId: foe.id, side: f.side, x1: f.x, y1: f.y, x2: foe.x, y2: foe.y, splash: f.splash });
+    events.push({ type: 'attack', id: f.id, targetId: foe.id, side: f.side, x1: f.x, y1: f.y, x2: foe.x, y2: foe.y, splash: f.splash, damage: atk });
   }
 
   private moveToward(f: Fighter, tx: number, ty: number, dist: number): void {
