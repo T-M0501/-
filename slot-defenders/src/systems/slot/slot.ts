@@ -39,7 +39,7 @@ export interface SlotConfig {
   deployRow: number;
   /** 押した位置から、最大何コマ滑らせて止めるか */
   maxSlip: number;
-  /** 出撃の行に歯車が1つあるごとのコイン */
+  /** 出撃の行に歯車が1つあるごとの金貨 */
   coinPerGearOnDeployRow: number;
   roles: RoleDef[];
   /**

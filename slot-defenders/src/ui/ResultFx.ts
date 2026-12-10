@@ -13,7 +13,7 @@ export interface ResultFxLayout {
 type Point = { x: number; y: number };
 
 /**
- * 出目で何が起きたかを見せる：図柄の窓から、行き先（戦場・コイン・防壁・ボス）へ光の玉が飛ぶ。
+ * 出目で何が起きたかを見せる：図柄の窓から、行き先（戦場・金貨・防壁・ボス）へ光の玉が飛ぶ。
  * 珍しい役の名前を台の上に出す。ガラクタの溜まり具合（防壁まであと何個）を見せる
  */
 export class ResultFx {

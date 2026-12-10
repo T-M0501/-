@@ -16,7 +16,7 @@ export interface FieldLayout {
   xScale: number;
   /** 敵が出てくる位置より右に、どれだけ余白を取るか */
   padRight: number;
-  /** 道の奥と手前（戦場のカメラの上端からの距離）。兵の足もとはこの間に並ぶ */
+  /** 道の奥と手前（戦場のカメラの上端からの距離）。ユニットの足もとはこの間に並ぶ */
   groundTop: number;
   groundBottom: number;
   /** 遠景と道の境目 */

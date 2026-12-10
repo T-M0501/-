@@ -47,7 +47,7 @@ export interface SaveData {
   meta: MetaState;
   /** 出した台詞のID（一度きりの台詞を二度出さないため） */
   seen: string[];
-  /** 朝に持ち越すコイン（零時質店にいるあいだに閉じたとき用） */
+  /** 朝に持ち越す金貨（零時質店にいるあいだに閉じたとき用） */
   carry: number;
   /** 周の途中なら、その状態。零時質店にいるあいだは null */
   run: RunSave | null;

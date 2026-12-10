@@ -176,7 +176,7 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     // TODO(仕様未定): セーブを作るときに、シードの扱い（毎回変えるか、保存するか）を決める
     this.rng = createRng(Date.now() >>> 0);
-    // 転生してきたときは、朝に持ち越したコインと永久強化を受け取る
+    // 転生してきたときは、朝に持ち越した金貨と永久強化を受け取る
     const metaState = getMeta(this.registry);
     this.meta = metaModifiers(metaCfg, metaState.levels);
     this.coins = slotData.startCoins + takeCarry(this.registry);
@@ -256,7 +256,7 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
-    // 毎階層の準備：数回まわして兵をそろえてから、敵が来る（強化で回数が増える）
+    // 毎階層の準備：数回まわしてユニットをそろえてから、敵が来る（強化で回数が増える）
     this.battle.enablePrep(battleData.prep.spins + this.modifiers.prepSpinsBonus);
     this.battle.setMaxTier(this.maxRank);
     if (resume?.run.farming) this.battle.resumeFarming();
@@ -391,7 +391,7 @@ export class PlayScene extends Phaser.Scene {
     const h = Math.floor(r.seconds / 3600);
     const m = Math.floor((r.seconds % 3600) / 60);
     const time = h > 0 ? `${h}時間${m}分` : `${m}分`;
-    this.showBanner(`留守のあいだの稼ぎ\n+${r.coins} コイン（${time}）`, '#f5c96a');
+    this.showBanner(`留守のあいだの稼ぎ\n+${r.coins} 金貨（${time}）`, '#f5c96a');
     if (this.book.hasUnseen('idleReturnFirst')) this.say('idleReturnFirst');
     else this.say('idleReturn');
     if (r.capped) this.say('idleCapped');
@@ -421,12 +421,12 @@ export class PlayScene extends Phaser.Scene {
     if (b.state === 'fighting' && b.baseHp < b.maxBaseHp * 0.25) this.say('baseLow');
   }
 
-  /** 出せる兵の最高ランク（永久強化「試作の許可」で上がる） */
+  /** 出せるユニットの最高ランク（永久強化「試作の許可」で上がる） */
   private get maxRank(): number {
     return Math.min(rarityCfg.names.length - 1, rarityCfg.baseMaxRank + this.meta.maxRankBonus);
   }
 
-  /** その周のコインの強化と、永久強化を合わせた効果 */
+  /** その周の金貨の強化と、永久強化を合わせた効果 */
   private currentModifiers(): Modifiers {
     return combineModifiers(computeModifiers(upgradeDefs, this.levels), this.meta, units.map((u) => u.id));
   }
@@ -543,7 +543,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.spinning) this.spinLabel.setText('ストップ');
     else {
       const c = this.nextCharge().charge;
-      const price = c.free ? '無料' : `${c.price} コイン`;
+      const price = c.free ? '無料' : `${c.price} 金貨`;
       this.spinLabel.setText(`${this.spinQueued ? '待機…' : 'スピン'}\n${price}`);
       const color = c.ok ? '#fff2d0' : '#ff8a70';
       if (this.spinLabel.style.color !== color) this.spinLabel.setColor(color);
@@ -596,14 +596,14 @@ export class PlayScene extends Phaser.Scene {
       this.refreshButtons();
       return;
     }
-    // 1回ごとにコインを払う（同じ階層で回すほど高くなる）
+    // 1回ごとに金貨を払う（同じ階層で回すほど高くなる）
     const bc = this.nextCharge();
     const charge = bc.charge;
-    // オートは、強化に回すコインを残すため、所持の一定割合より高い回は待つ（準備中・味方がいないときは待たない）
+    // オートは、強化に回す金貨を残すため、所持の一定割合より高い回は待つ（準備中・味方がいないときは待たない）
     const saving = !manual && this.auto && charge.ok && charge.cost > 0 && !this.battle.inPrep && this.battle.allyCount > 0 && charge.cost > this.coins * spinCostCfg.autoMaxShare;
     if (!charge.ok || saving) {
-      this.showResultNote(saving ? `オートはコインをためて待っている（${charge.price} コイン）` : `コインが足りない（${charge.price} コイン）`);
-      // オートは、コインがたまるのを待って、もう一度試す
+      this.showResultNote(saving ? `オートは金貨をためて待っている（${charge.price} 金貨）` : `金貨が足りない（${charge.price} 金貨）`);
+      // オートは、金貨がたまるのを待って、もう一度試す
       if (this.auto) {
         this.autoTimer?.remove();
         this.autoTimer = this.time.delayedCall(spinCostCfg.retryMs, () => {
@@ -616,7 +616,7 @@ export class PlayScene extends Phaser.Scene {
     }
     if (bc.fellBack) {
       // 倍掛けを払えないときは、この回だけ等倍で回す（選んでいる賭け方はそのまま）
-      this.showResultNote(`コインが足りないので、この回は${bets[bc.bet].name}`);
+      this.showResultNote(`金貨が足りないので、この回は${bets[bc.bet].name}`);
     }
     this.coins -= charge.cost;
     if (charge.counts) this.paidSpins++;
@@ -726,9 +726,9 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  /** bonus：ボーナス中ならその設定（コインの倍率と、兵の格上げ） */
+  /** bonus：ボーナス中ならその設定（金貨の倍率と、ユニットの格上げ） */
   private applyResult(result: SpinResult, bonus: BonusDef | null, bonusType: string | null): void {
-    // 深い階層ほど、スロットで入るコインも増える（値段と同じ倍率）
+    // 深い階層ほど、スロットで入る金貨も増える（値段と同じ倍率）
     const coins = Math.round(result.coins * (bonus?.coinMult ?? 1) * floorCoinScale(spinCostCfg, this.battle.floor));
     this.coins += coins;
 
@@ -810,9 +810,9 @@ export class PlayScene extends Phaser.Scene {
     if (roleNames.length > 0) lines.push(`【${[...new Set(roleNames)].join('・')}】`);
     if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
     if (merged.length > 0) lines.push('格上げ：' + merged.join('・'));
-    if (missed > 0 && deployed.length + merged.length === 0) lines.push('兵は鋳られなかった（戦闘中は出にくい）');
-    if (full) lines.push('満員で、重ねられる兵もいない');
-    if (coins > 0) lines.push(`+${coins} コイン`);
+    if (missed > 0 && deployed.length + merged.length === 0) lines.push('ユニットは鋳られなかった（戦闘中は出にくい）');
+    if (full) lines.push('満員で、重ねられるユニットもいない');
+    if (coins > 0) lines.push(`+${coins} 金貨`);
     // 中段のガラクタが溜まると、ハズレが防壁を積む
     if (result.junk > 0) {
       this.battle.addJunk(result.junk);
@@ -1344,8 +1344,8 @@ export class PlayScene extends Phaser.Scene {
 
   private updateHud(): void {
     const b = this.battle;
-    this.coinText.setText(`コイン ${this.coins}`);
-    // コインが増減したら、スピンの値段の色（足りる／足りない）も変わる
+    this.coinText.setText(`金貨 ${this.coins}`);
+    // 金貨が増減したら、スピンの値段の色（足りる／足りない）も変わる
     if (!this.spinning) this.refreshButtons();
     this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
     this.retryButton.setVisible(b.farming && !this.rebirthing);

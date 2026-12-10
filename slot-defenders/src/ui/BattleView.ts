@@ -79,7 +79,7 @@ interface FighterSprite {
   baseHeight: number;
   barWidth: number;
   boss?: BossParts;
-  /** 味方の兵だけ：ランクの輪と★ */
+  /** 味方のユニットだけ：ランクの輪と★ */
   kind?: string;
   /** 絵の基本の大きさ（動きの倍率をかける前） */
   scale: number;
@@ -157,7 +157,7 @@ export class BattleView {
     }
   }
 
-  /** 攻撃の線、倒れたときのコインなど、一瞬の表示 */
+  /** 攻撃の線、倒れたときの金貨など、一瞬の表示 */
   playEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
       switch (e.type) {

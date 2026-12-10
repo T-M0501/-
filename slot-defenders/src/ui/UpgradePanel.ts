@@ -10,7 +10,7 @@ import {
   type UpgradeLevels,
 } from '../systems/upgrade/upgrades';
 
-/** パネルに並べられる強化（コインの強化と、結晶の永久強化） */
+/** パネルに並べられる強化（金貨の強化と、結晶の永久強化） */
 export type PanelDef = Priced & { name: string; icon?: string };
 
 export interface UpgradePanelOptions<T extends PanelDef> {
@@ -47,7 +47,7 @@ interface Row<T> {
 }
 
 const COIN_OPTIONS: UpgradePanelOptions<PanelDef> = {
-  title: '強化（コイン）',
+  title: '強化（金貨）',
   currency: '',
   describe: (def, lv) => describeEffect(def as UpgradeDef, lv),
   closable: true,
@@ -152,7 +152,7 @@ export class UpgradePanel<T extends PanelDef = UpgradeDef & { icon?: string }> {
     this.container.setVisible(open);
   }
 
-  /** レベルとコインに合わせて表示を更新する */
+  /** レベルと金貨に合わせて表示を更新する */
   refresh(levels: UpgradeLevels, coins: number): void {
     if (!this.isOpen) return;
     for (const r of this.rows) {

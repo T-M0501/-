@@ -1,5 +1,5 @@
 /**
- * 1回まわすごとに払うコイン。
+ * 1回まわすごとに払う金貨。
  * 同じ階層の中で回すほど値段が上がり、次の階層で元に戻る（深い階層ほど高い）。
  */
 export interface SpinCostConfig {
@@ -13,13 +13,13 @@ export interface SpinCostConfig {
   freeReplay: boolean;
   /** ボーナス中は無料 */
   freeInBonus: boolean;
-  /** コインが足りず、戦場に味方が1体もいないときは無料で回せる（詰まないように） */
+  /** 金貨が足りず、戦場に味方が1体もいないときは無料で回せる（詰まないように） */
   rescueWhenNoUnits: boolean;
-  /** コインが足りず、準備中（敵が来ないのでコインが入らない）のときは、持っているコインを全部払って回せる */
+  /** 金貨が足りず、準備中（敵が来ないので金貨が入らない）のときは、持っている金貨を全部払って回せる */
   rescueInPrep: boolean;
 }
 
-/** 階層による倍率。値段だけでなく、スロットで入るコインにも掛ける（深い階層でスロットが損にならないように） */
+/** 階層による倍率。値段だけでなく、スロットで入る金貨にも掛ける（深い階層でスロットが損にならないように） */
 export function floorCoinScale(cfg: SpinCostConfig, floor: number): number {
   return Math.pow(1 + cfg.floorGrowth, Math.max(0, floor - 1));
 }
@@ -46,7 +46,7 @@ export interface SpinChargeInput {
 export interface SpinCharge {
   /** 回せるか */
   ok: boolean;
-  /** 払うコイン（無料なら0） */
+  /** 払う金貨（無料なら0） */
   cost: number;
   /** ふつうの値段（無料のときも表示に使う） */
   price: number;
@@ -68,7 +68,7 @@ export function spinCharge(cfg: SpinCostConfig, s: SpinChargeInput, costMult = 1
   return { ok: false, cost: price, price, counts: false, free: null };
 }
 
-/** 賭け方（等倍・倍掛けなど）。costMult 倍のコインを払うと、レア役の確率が rareMult 倍になる */
+/** 賭け方（等倍・倍掛けなど）。costMult 倍の金貨を払うと、レア役の確率が rareMult 倍になる */
 export interface BetLevel {
   id: string;
   name: string;

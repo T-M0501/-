@@ -1,5 +1,5 @@
 // シーンをまたいで残すもの（転生しても消えないもの）。Phaserの registry に置く。
-// ここに置いたもの（結晶・永久強化・出した台詞・持ち越すコイン）と周の途中の状態を、IndexedDB に保存する。
+// ここに置いたもの（結晶・永久強化・出した台詞・持ち越す金貨）と周の途中の状態を、IndexedDB に保存する。
 import type Phaser from 'phaser';
 import dialogueData from '../../data/dialogue.json';
 import { DialogueBook, type DialogueLine } from '../systems/dialogue/dialogue';
@@ -36,7 +36,7 @@ export function setCarry(reg: Phaser.Data.DataManager, coins: number): void {
   reg.set(CARRY, coins);
 }
 
-/** 朝に持ち越したコインを受け取る（受け取ると0に戻る） */
+/** 朝に持ち越した金貨を受け取る（受け取ると0に戻る） */
 export function takeCarry(reg: Phaser.Data.DataManager): number {
   const c = (reg.get(CARRY) as number | undefined) ?? 0;
   reg.set(CARRY, 0);

@@ -15,11 +15,11 @@ export interface MetaUpgradeDef extends Priced {
    * allUnits: 全ユニットの体力・攻撃の上乗せ（0.1 = +10%）
    * maxUnits: 最大ユニット数の増加
    * baseHp: 拠点の最大体力の増加
-   * carryRate: 転生で残るコインの割合の増加（0.05 = +5%）
+   * carryRate: 転生で残る金貨の割合の増加（0.05 = +5%）
    * startFloor: 開始階層を何階層ぶん進めるか
    * ceiling: 天井（安全弁）までの回転数を何回転へらすか
    * idleHours: 放置の上限を何時間のばすか
-   * maxRank: 出せる兵の最高ランクを、いくつ上げるか（★3 特注型、★4 試作型の開放）
+   * maxRank: 出せるユニットの最高ランクを、いくつ上げるか（★3 特注型、★4 試作型の開放）
    */
   valuePerLevel: number;
   icon?: string;
@@ -69,7 +69,7 @@ export interface RunSummary {
   maxFloor: number;
   midBosses: number;
   bigBosses: number;
-  /** 転生したときに持っていたコイン */
+  /** 転生したときに持っていた金貨 */
   coins: number;
   /** 自分から転生したか（拠点が壊れたのではなく） */
   manual: boolean;
@@ -152,7 +152,7 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
   return m;
 }
 
-/** その周のコインの強化と、永久強化を合わせる（倍率は掛け算、数は足し算） */
+/** その周の金貨の強化と、永久強化を合わせる（倍率は掛け算、数は足し算） */
 export function combineModifiers(run: Modifiers, meta: MetaModifiers, unitIds: readonly string[]): Modifiers {
   const unitMult: Record<string, number> = {};
   for (const id of unitIds) unitMult[id] = (run.unitMult[id] ?? 1) * meta.allUnitsMult;
@@ -171,7 +171,7 @@ export function ceilingFor(cfg: MetaConfig, baseSpins: number, meta: MetaModifie
   return Math.max(cfg.minCeilingSpins, baseSpins - meta.ceilingReduce);
 }
 
-/** 朝に持ち越すコイン */
+/** 朝に持ち越す金貨 */
 export function carriedCoins(meta: MetaModifiers, coins: number): number {
   return Math.floor(Math.max(0, coins) * meta.carryRate);
 }
@@ -284,7 +284,7 @@ export function describeMeta(def: MetaUpgradeDef, level: number): string {
     case 'baseHp':
       return `拠点の最大体力 +${v}`;
     case 'carryRate':
-      return `朝に残るコイン +${Math.round(v * 100)}%`;
+      return `朝に残る金貨 +${Math.round(v * 100)}%`;
     case 'startFloor':
       return `開始階層 +${v}（最高階層まで）`;
     case 'ceiling':
@@ -292,6 +292,6 @@ export function describeMeta(def: MetaUpgradeDef, level: number): string {
     case 'idleHours':
       return `放置の上限 +${v} 時間`;
     case 'maxRank':
-      return `出せる兵の最高ランク +${v}（★${2 + v} まで）`;
+      return `出せるユニットの最高ランク +${v}（★${2 + v} まで）`;
   }
 }
