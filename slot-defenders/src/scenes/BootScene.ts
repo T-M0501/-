@@ -42,6 +42,8 @@ export class BootScene extends Phaser.Scene {
     for (const [id, st] of Object.entries(slotData.stages)) if (st.image) this.load.image(`stage_${id}`, st.image);
     // 戦場の道と手前の建物
     this.load.image('fld_street', layout.field.street.image);
+    // 拠点（めぐり釜を横から見た絵）
+    if (layout.field.baseImage?.image) this.load.image('fld_base', layout.field.baseImage.image);
     // 戦場の遠景（ステージごと。無いステージは代わりの絵を使う）
     for (const [id, st] of Object.entries(slotData.stages)) {
       const far = (st as { field?: { farImage?: string } }).field?.farImage;

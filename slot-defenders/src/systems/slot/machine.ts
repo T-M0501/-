@@ -16,8 +16,15 @@ export interface LotteryConfig {
   modeUp: Record<Mode, Record<string, Partial<Record<Mode, number>>>>;
   /** レア役以外の回転ごとの転落 */
   modeDown: Partial<Record<Mode, { to: Mode; chance: number }>>;
+  /**
+   * 決まった回転数で下のモードへ戻る（あれば modeDown の代わりに使う）。
+   * 階層を移っても数は続く（スロットの状態は階層と関係なく持ち越す）
+   */
+  modeGames?: Partial<Record<Mode, { to: Mode; games: number }>>;
   /** ボーナス後のモード（重み） */
   afterBonusMode: Partial<Record<Mode, number>>;
+  /** true なら、ボーナスの前のモードと残り回転を保つ（afterBonusMode はそれより上がるときだけ使う） */
+  keepModeThroughBonus?: boolean;
   ceilingSpins: number;
   ceilingBonus: BonusType;
   notice: {
@@ -67,6 +74,13 @@ export function weightedPick(rng: Rng, weights: Record<string, number>): string 
   return entries[entries.length - 1][0];
 }
 
+/** レア役の重みだけを mult 倍にした表（ハズレが減る） */
+export function scaleRare(table: Record<string, number>, rare: ReadonlySet<string>, mult: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, w] of Object.entries(table)) out[id] = rare.has(id) ? Math.round(w * mult) : w;
+  return out;
+}
+
 /** 小役の抽選。重みの合計が denominator に満たない分はハズレ（null） */
 export function drawSmall(rng: Rng, table: Record<string, number>, denominator: number): string | null {
   let x = Math.floor(rng.next() * denominator);
@@ -88,6 +102,8 @@ export interface MachineState {
   pendingNotice: boolean;
   gamesSinceBonus: number;
   bonusGame: { type: BonusType; spinsLeft: number } | null;
+  /** 今のモードの残り回転（modeGames）。古いセーブには無い */
+  modeLeft?: number;
 }
 
 export class SlotMachine {
@@ -101,9 +117,15 @@ export class SlotMachine {
   preludeLeft = 0;
   private preludeReal = false;
   private pendingNotice = false;
+  /** この回の終わりに告知する（即告知の回） */
+  get noticePending(): boolean {
+    return this.pendingNotice;
+  }
   /** 最後のボーナスからの回転数（天井用。ボーナス中は数えない） */
   gamesSinceBonus = 0;
   bonusGame: { type: BonusType; spinsLeft: number } | null = null;
+  /** 今のモードの残り回転（modeGames を使うとき） */
+  modeLeft = 0;
 
   constructor(
     private readonly cfg: LotteryConfig,
@@ -127,6 +149,7 @@ export class SlotMachine {
       pendingNotice: this.pendingNotice,
       gamesSinceBonus: this.gamesSinceBonus,
       bonusGame: this.bonusGame ? { ...this.bonusGame } : null,
+      modeLeft: this.modeLeft,
     };
   }
 
@@ -141,13 +164,21 @@ export class SlotMachine {
     this.pendingNotice = s.pendingNotice;
     this.gamesSinceBonus = s.gamesSinceBonus;
     this.bonusGame = s.bonusGame ? { ...s.bonusGame } : null;
+    this.modeLeft = s.modeLeft ?? this.cfg.modeGames?.[this.mode]?.games ?? 0;
+  }
+
+  /** モードを変え、決まった回転数を数え直す */
+  private enterMode(m: Mode): void {
+    this.mode = m;
+    this.modeLeft = this.cfg.modeGames?.[m]?.games ?? 0;
   }
 
   get inBonus(): boolean {
     return this.bonusGame !== null;
   }
 
-  beginSpin(rng: Rng): SpinPlan {
+  /** rareMult：レア役の確率を何倍にするか（倍掛け）。増えた分はハズレから取る */
+  beginSpin(rng: Rng, rareMult = 1): SpinPlan {
     const cfg = this.cfg;
     const events: MachineEvent[] = [];
     if (this.bonusGame) {
@@ -156,7 +187,8 @@ export class SlotMachine {
     }
 
     this.gamesSinceBonus++;
-    const small = drawSmall(rng, cfg.smallRoles.normal, cfg.denominator);
+    const table = rareMult === 1 ? cfg.smallRoles.normal : scaleRare(cfg.smallRoles.normal, this.rareRoles, rareMult);
+    const small = drawSmall(rng, table, cfg.denominator);
     const rare = small !== null && this.rareRoles.has(small);
 
     // ボーナスの抽選（小役との重複当選を含む）。持ち越し中は抽選しない
@@ -199,13 +231,21 @@ export class SlotMachine {
         const p = ups[m] ?? 0;
         acc += p;
         if (p > 0 && x < acc) {
-          this.mode = m;
+          this.enterMode(m);
           break;
         }
       }
-    } else {
-      const down = cfg.modeDown[this.mode];
-      if (down && rng.chance(down.chance)) this.mode = down.to;
+    }
+    if (this.mode === before) {
+      const fixed = cfg.modeGames?.[this.mode];
+      if (fixed) {
+        // 決まった回転数を使い切ったら、下のモードへ
+        this.modeLeft--;
+        if (this.modeLeft <= 0) this.enterMode(fixed.to);
+      } else if (!rare) {
+        const down = cfg.modeDown[this.mode];
+        if (down && rng.chance(down.chance)) this.mode = down.to;
+      }
     }
     if (this.mode !== before) events.push({ type: 'mode', from: before, to: this.mode });
 
@@ -233,7 +273,9 @@ export class SlotMachine {
       if (this.bonusGame.spinsLeft <= 0) {
         const type = this.bonusGame.type;
         this.bonusGame = null;
-        this.mode = weightedPick(rng, this.cfg.afterBonusMode) as Mode;
+        const drawn = weightedPick(rng, this.cfg.afterBonusMode) as Mode;
+        const order: Mode[] = ['normal', 'high', 'super'];
+        if (!this.cfg.keepModeThroughBonus || order.indexOf(drawn) > order.indexOf(this.mode)) this.enterMode(drawn);
         events.push({ type: 'bonusEnd', bonus: type });
         this.setStage(weightedPick(rng, this.cfg.stageWeights[this.mode]), events);
       }

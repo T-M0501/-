@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import slotData from '../data/slot.json';
 import { createRng, type Rng } from '../src/systems/rng';
-import { drawSmall, SlotMachine, weightedPick, type BonusDef, type LotteryConfig, type MachineEvent } from '../src/systems/slot/machine';
+import { drawSmall, scaleRare, SlotMachine, weightedPick, type BonusDef, type LotteryConfig, type MachineEvent } from '../src/systems/slot/machine';
 
 const lottery = slotData.lottery as unknown as LotteryConfig;
 const bonus = slotData.bonus as Record<'big' | 'reg', BonusDef>;
@@ -161,7 +161,7 @@ describe('めぐり釜の状態', () => {
     expect(run()).toEqual(run());
   });
 
-  it('長く回すと、ボーナスの合算確率はおおむね1/120〜1/250、天井まで行くのはまれ', () => {
+  it('長く回すと、ボーナスの合算確率はおおむね1/60〜1/120、天井まで行くのはまれ', () => {
     const m = make();
     const rng = createRng(12345);
     let normal = 0;
@@ -175,8 +175,57 @@ describe('めぐり釜の状態', () => {
       }
     }
     const per = normal / bonuses;
-    expect(per).toBeGreaterThan(120);
-    expect(per).toBeLessThan(250);
+    expect(per).toBeGreaterThan(60);
+    expect(per).toBeLessThan(120);
     expect(ceilings / bonuses).toBeLessThan(0.05);
+  });
+});
+
+describe('モードの持ち時間（modeGames）', () => {
+  it('高確は決まった回転数のあいだ続き、使い切ると通常へ戻る', () => {
+    // 小役もボーナスも引かない乱数（0.999…）で回す
+    const cfg: LotteryConfig = { ...lottery, notice: { ...lottery.notice, fakePreludeChance: { normal: 0, high: 0, super: 0 } } };
+    const m = make(cfg);
+    m.restore({ ...m.snapshot(), mode: 'high', modeLeft: undefined });
+    const games = cfg.modeGames!.high!.games;
+    const rng = fixed(0.99999);
+    for (let i = 0; i < games - 1; i++) {
+      spin(m, rng);
+      expect(m.mode).toBe('high');
+    }
+    spin(m, rng);
+    expect(m.mode).toBe('normal');
+  });
+  it('残り回転はセーブに入り、戻すと続きから数える', () => {
+    const m = make();
+    m.restore({ ...m.snapshot(), mode: 'super', modeLeft: 3 });
+    expect(m.snapshot().modeLeft).toBe(3);
+  });
+});
+
+describe('倍掛け（レア役の確率を上げる）', () => {
+  it('scaleRare はレア役だけを倍にする', () => {
+    expect(scaleRare({ bell: 100, suika: 10 }, new Set(['suika']), 1.5)).toEqual({ bell: 100, suika: 15 });
+  });
+});
+
+describe('ボーナスのあとのモード', () => {
+  it('keepModeThroughBonus なら、ボーナスの前の超高確と残り回転を保つ', () => {
+    const m = make({ ...lottery, afterBonusMode: { normal: 1 }, keepModeThroughBonus: true });
+    const s = m.snapshot();
+    m.restore({ ...s, mode: 'super', modeLeft: 5, bonusGame: { type: 'big', spinsLeft: 1 } });
+    const rng = createRng(3);
+    m.beginSpin(rng);
+    expect(m.endSpin(rng, null).some((e) => e.type === 'bonusEnd')).toBe(true);
+    expect(m.mode).toBe('super');
+    expect(m.snapshot().modeLeft).toBe(5);
+  });
+  it('keepModeThroughBonus が無ければ、afterBonusMode で決め直す', () => {
+    const m = make({ ...lottery, afterBonusMode: { normal: 1 }, keepModeThroughBonus: false });
+    m.restore({ ...m.snapshot(), mode: 'super', modeLeft: 5, bonusGame: { type: 'big', spinsLeft: 1 } });
+    const rng = createRng(3);
+    m.beginSpin(rng);
+    m.endSpin(rng, null);
+    expect(m.mode).toBe('normal');
   });
 });

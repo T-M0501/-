@@ -10,7 +10,7 @@ export interface RubySegment {
 
 /**
  * 台詞の1行を、フリガナつきの部分とそれ以外に分ける。
- * 記法：[漢字|よみ]  例：「[歯車貨|はぐるまか]が落ちる」
+ * 記法：[漢字|よみ]  例：「[金貨|きんか]が落ちる」
  */
 export function parseRuby(line: string): RubySegment[] {
   const out: RubySegment[] = [];

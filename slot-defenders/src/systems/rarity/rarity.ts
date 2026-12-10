@@ -26,11 +26,11 @@ export interface RankInput {
   count: number;
   /** 出せる最高のランク */
   maxRank: number;
-  /** ランクがもう1つ上がる確率（コインの強化） */
+  /** ランクがもう1つ上がる確率（金貨の強化） */
   upChance: number;
 }
 
-/** 出撃する兵のランクを決める */
+/** 出撃するユニットのランクを決める */
 export function rankFor(cfg: RarityConfig, input: RankInput, rng: Rng): number {
   const byRole = input.role ? (cfg.roleRank[input.role] ?? cfg.noRoleRank) : cfg.noRoleRank;
   const byBonus = input.bonusGame ? (cfg.bonusGameRank[input.bonusGame] ?? 1) : 1;

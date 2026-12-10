@@ -1,9 +1,9 @@
-// コインで買う強化（その周の中だけ有効）。Phaserに依存しない。
-// 転生すると、レベルは0に戻る（コインの一部だけが朝に残る。src/systems/meta/）
+// 金貨で買う強化（その周の中だけ有効）。Phaserに依存しない。
+// 転生すると、レベルは0に戻る（金貨の一部だけが朝に残る。src/systems/meta/）
 
 export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed' | 'rankChance' | 'prepSpins';
 
-/** 値段の決まり（コインの強化と、結晶の永久強化で共通） */
+/** 値段の決まり（金貨の強化と、結晶の永久強化で共通） */
 export interface Priced {
   id: string;
   baseCost: number;
@@ -21,7 +21,7 @@ export interface UpgradeDef extends Priced {
    * maxUnits: 1レベルごとの最大ユニット数の増加
    * baseHp: 1レベルごとの拠点の最大体力の増加
    * autoSpeed: 1レベルごとにオートの待ち時間に掛ける倍率（0.9 = 10%短く）
-   * rankChance: 1レベルごとの、兵のランクがもう1つ上がる確率（0.04 = +4%）
+   * rankChance: 1レベルごとの、ユニットのランクがもう1つ上がる確率（0.04 = +4%）
    * prepSpins: 1レベルごとの、毎階層の準備で回せる回数の増加
    */
   valuePerLevel: number;
@@ -37,7 +37,7 @@ export interface Modifiers {
   baseHpBonus: number;
   /** オートの待ち時間に掛ける倍率 */
   autoTimeMult: number;
-  /** 兵のランクがもう1つ上がる確率 */
+  /** ユニットのランクがもう1つ上がる確率 */
   rankChance: number;
   /** 毎階層の準備で回せる回数の増加 */
   prepSpinsBonus: number;
@@ -47,7 +47,7 @@ export function levelOf(levels: UpgradeLevels, id: string): number {
   return levels[id] ?? 0;
 }
 
-/** 今のレベルから1つ上げるのに必要なコイン */
+/** 今のレベルから1つ上げるのに必要な金貨 */
 export function costFor(def: Priced, level: number): number {
   return Math.round(def.baseCost * Math.pow(def.costGrowth, level));
 }
@@ -60,7 +60,7 @@ export function canBuy(def: Priced, levels: UpgradeLevels, coins: number): boole
   return !isMaxed(def, levels) && coins >= costFor(def, levelOf(levels, def.id));
 }
 
-/** 買えれば、新しいレベルと残りのコインを返す。買えなければ null */
+/** 買えれば、新しいレベルと残りの金貨を返す。買えなければ null */
 export function buy(
   def: Priced,
   levels: UpgradeLevels,

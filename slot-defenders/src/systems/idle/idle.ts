@@ -1,6 +1,6 @@
 // 放置中の収入。Phaserに依存しない。
 // 「最後にクリアした階層を、secondsPerFloor 秒ごとに周回した」ものとして、
-// 敵が落とすコインの期待値から計算する（スロットの小役のぶんは入れない）。
+// 敵が落とす金貨の期待値から計算する（スロットの小役のぶんは入れない）。
 
 import { enemyCountForFloor, floorScale, type BattleConfig, type EnemyDef } from '../battle/battle';
 
@@ -19,13 +19,13 @@ export interface IdleConfig {
   startBannerDelayMs: number;
 }
 
-/** その階層を1回クリアしたときに、敵から得られるコインの期待値 */
+/** その階層を1回クリアしたときに、敵から得られる金貨の期待値 */
 export function expectedCoinsPerFloor(cfg: BattleConfig, enemies: readonly EnemyDef[], floor: number): number {
   const pool = enemies.filter((e) => e.fromFloor <= floor);
   const total = pool.reduce((s, e) => s + e.weight, 0);
   if (total <= 0) return 0;
   const scale = floorScale(cfg, floor).coins;
-  // 敵ごとのコインは四捨五入されるので、それに合わせる
+  // 敵ごとの金貨は四捨五入されるので、それに合わせる
   const avg = pool.reduce((s, e) => s + e.weight * Math.round(e.coins * scale), 0) / total;
   return avg * enemyCountForFloor(cfg, floor);
 }

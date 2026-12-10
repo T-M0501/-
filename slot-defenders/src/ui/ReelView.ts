@@ -14,6 +14,9 @@ export interface ReelTiming {
   spinSpeedSymbolsPerSec: number;
   minTravelSymbols: number;
   settleMs: number;
+  /** 止める位置まで残りがこのコマ数より多いときは、早送りする（レア役の決まった止まり方で長く滑るとき） */
+  fastForwardOverSymbols?: number;
+  fastForwardMult?: number;
 }
 
 type State = 'idle' | 'spinning' | 'stopping';
@@ -97,7 +100,9 @@ export class ReelView {
 
   update(dtMs: number): void {
     if (this.state !== 'idle') {
-      this.position += (this.timing.spinSpeedSymbolsPerSec * dtMs) / 1000;
+      const t = this.timing;
+      const fast = this.state === 'stopping' && t.fastForwardOverSymbols !== undefined && this.target - this.position > t.fastForwardOverSymbols;
+      this.position += (t.spinSpeedSymbolsPerSec * (fast ? (t.fastForwardMult ?? 1) : 1) * dtMs) / 1000;
       if (this.state === 'stopping' && this.position >= this.target) {
         this.position = this.target;
         this.state = 'idle';

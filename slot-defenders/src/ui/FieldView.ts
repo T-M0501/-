@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { createRng } from '../systems/rng';
+import { PlateButton, type SteamTheme } from './SteamUi';
 
 /** layout.json の field */
 export interface FieldLayout {
@@ -16,7 +17,7 @@ export interface FieldLayout {
   xScale: number;
   /** 敵が出てくる位置より右に、どれだけ余白を取るか */
   padRight: number;
-  /** 道の奥と手前（戦場のカメラの上端からの距離）。兵の足もとはこの間に並ぶ */
+  /** 道の奥と手前（戦場のカメラの上端からの距離）。ユニットの足もとはこの間に並ぶ */
   groundTop: number;
   groundBottom: number;
   /** 遠景と道の境目 */
@@ -30,6 +31,14 @@ export interface FieldLayout {
   street: { image: string; scale: number; parallax: number };
   stageFadeMs: number;
   camButtons: { y: number; width: number; height: number; baseX: number; frontX: number; fontSize: number };
+  /** 拠点の体力の割合がこれ以下で、門が [傷む, 壊れかける] */
+  baseDamage: number[];
+  /** 拠点の絵の幅（baseX から左へ） */
+  baseWidth: number;
+  /** 「◀拠点」で、baseX からどれだけ左を画面の左端にするか */
+  baseLookOffset: number;
+  /** 拠点の絵（めぐり釜を横から見た姿）。無ければ仮の門を描く */
+  baseImage?: { image: string; height: number; bottomOffset: number; rightGap: number; damageTint: string[] };
 }
 
 /** 戦闘の計算に使う道の決まり（battle.json の field） */
@@ -67,6 +76,11 @@ export class FieldView {
   private mid!: Phaser.GameObjects.TileSprite;
   private ground!: Phaser.GameObjects.TileSprite;
   private street: Phaser.GameObjects.TileSprite | null = null;
+  private baseG!: Phaser.GameObjects.Graphics;
+  private baseFire!: Phaser.GameObjects.Arc;
+  private baseBeam!: Phaser.GameObjects.Graphics;
+  private baseStage = -1;
+  private baseSprite: Phaser.GameObjects.Image | null = null;
   private fog!: Phaser.GameObjects.TileSprite;
   private glow!: Phaser.GameObjects.Rectangle;
   private sky!: Phaser.GameObjects.Rectangle;
@@ -77,6 +91,7 @@ export class FieldView {
     private readonly field: BattleField,
     font: string,
     hudDepth: number,
+    private readonly theme: SteamTheme,
   ) {
     this.W = L.viewWidth;
     this.worldWidth = L.baseX + (field.baseY - field.enemySpawnY) * L.xScale + L.padRight;
@@ -166,7 +181,7 @@ export class FieldView {
 
   /** 拠点を写す（出撃した直後など） */
   lookAtBase(holdMs = this.L.follow.manualHoldMs): void {
-    this.camX = this.clamp(this.L.baseX - 60);
+    this.camX = this.clamp(this.L.baseX - this.L.baseLookOffset);
     this.manualUntil = this.scene.time.now + holdMs;
   }
 
@@ -310,14 +325,23 @@ export class FieldView {
       this.mid.setVisible(false);
       this.ground.setVisible(false);
     }
-    // 拠点（めぐり釜の外壁）の仮の絵
-    const bx = L.baseX - 30;
-    const g = s.add.graphics().setDepth(L.groundBottom + 50);
-    g.fillStyle(0x3a2a1c, 1).fillRect(bx - 90, o + L.groundTop - 200, 90, L.groundBottom - L.groundTop + 230);
-    g.fillStyle(0x8a6a3a, 1).fillRect(bx - 6, o + L.groundTop - 200, 10, L.groundBottom - L.groundTop + 230);
-    g.fillStyle(0x5a4028, 1).fillRect(bx - 90, o + L.groundTop - 214, 104, 18);
-    for (let y = o + L.groundTop - 160; y < o + L.groundBottom; y += 60) g.fillStyle(0xc8902a, 1).fillCircle(bx - 1, y, 5);
-    g.fillStyle(0xffb040, 0.9).fillCircle(bx - 45, o + L.groundTop - 150, 14);
+    // 拠点：鉄の門と見張り塔（仮の絵。体力で3段階に壊れる。TODO：Gemini の絵 55〜57 が届いたら差し替える）
+    this.baseG = s.add.graphics().setDepth(L.groundBottom + 50);
+    this.baseFire = s.add
+      .circle(0, 0, 26, 0xff6a20, 0.5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(L.groundBottom + 51)
+      .setVisible(false);
+    this.baseBeam = s.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(L.groundBottom + 49);
+    const bi = L.baseImage;
+    if (bi && s.textures.exists('fld_base')) {
+      this.baseSprite = s.add
+        .image(L.baseX - bi.rightGap, o + L.groundBottom + bi.bottomOffset, 'fld_base')
+        .setOrigin(1, 1)
+        .setDepth(L.groundBottom + 50);
+      this.baseSprite.setScale(bi.height / this.baseSprite.height);
+    }
+    this.drawBase(0);
     this.fog = s.add
       .tileSprite(0, o + L.groundTop - 120, this.W, 260, 'fld_fog')
       .setOrigin(0, 0)
@@ -329,6 +353,136 @@ export class FieldView {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0)
       .setDepth(1001);
+  }
+
+  /** 拠点の体力の割合（0〜1）で、門の壊れ具合を変える */
+  setBaseDamage(ratio: number): void {
+    const th = this.L.baseDamage;
+    const stage = ratio <= th[1] ? 2 : ratio <= th[0] ? 1 : 0;
+    if (stage !== this.baseStage) this.drawBase(stage);
+  }
+
+  /** 拠点の門と塔を描く。stage 0 無傷、1 傷んでいる、2 壊れかけ */
+  private drawBase(stage: number): void {
+    this.baseStage = stage;
+    const L = this.L;
+    const g = this.baseG.clear();
+    const o = L.worldOriginY;
+    if (this.baseSprite) {
+      this.drawBaseDamage(stage);
+      return;
+    }
+    const right = L.baseX - 24; // 門の正面（右の面）
+    const left = L.baseX - L.baseWidth;
+    const top = o + L.groundTop - 70; // 門の上
+    const bottom = o + L.groundBottom + 40;
+    const iron = 0x28231e;
+    const ironHi = 0x3c342b;
+    const brass = 0xb88a3a;
+    const brassDark = 0x5a3e18;
+    // 釜へつながる太い配管（左の外へ）
+    g.fillStyle(brassDark, 1).fillRect(left, top - 150, right - left - 30, 22);
+    g.fillStyle(0x8a6a3a, 1).fillRect(left, top - 147, right - left - 30, 6);
+    // 見張り塔（細い胴と、上の見張り小屋）
+    const tL = left + 26;
+    const tR = right - 14;
+    g.fillStyle(iron, 1).fillRect(tL, top - 190, tR - tL, 190);
+    g.fillStyle(ironHi, 1).fillRect(tL, top - 190, 6, 190);
+    for (let y = top - 170; y < top; y += 40) {
+      g.fillStyle(brassDark, 1).fillRect(tL, y, tR - tL, 5);
+      g.fillStyle(brass, 1).fillCircle(tR - 6, y + 2, 2.5);
+    }
+    // 見張り小屋と屋根
+    const cL = tL - 8;
+    const cR = right + 4;
+    const cT = top - 250;
+    g.fillStyle(iron, 1).fillRect(cL, cT, cR - cL, 60);
+    g.fillStyle(brass, 1).fillRect(cL, cT + 54, cR - cL, 6);
+    g.fillStyle(brassDark, 1).fillTriangle(cL - 8, cT, cR + 8, cT, (cL + cR) / 2, cT - 34);
+    // 小さな煙突
+    g.fillStyle(0x1e1a16, 1).fillRect(cL + 6, cT - 52, 12, 34);
+    // 窓（中が暖かく光る）
+    g.fillStyle(stage === 2 ? 0x1a1410 : 0xffa040, stage === 2 ? 1 : 0.85).fillRect((cL + cR) / 2 - 12, cT + 16, 22, 22);
+    // サーチライト（右向き）
+    const lx = cR + 2;
+    const ly = cT + 26;
+    g.fillStyle(brassDark, 1).fillCircle(lx, ly, 11);
+    g.fillStyle(stage === 2 ? 0x2a1e16 : 0xffd080, 1).fillCircle(lx + 3, ly, 7);
+    this.baseBeam.clear();
+    if (stage < 2) {
+      this.baseBeam.fillStyle(0xffc060, stage === 1 ? 0.08 : 0.14).fillTriangle(lx + 6, ly - 5, lx + 6, ly + 5, lx + 260, ly + 70);
+    }
+    // 鉄の門
+    g.fillStyle(0x000000, 0.4).fillRect(left + 4, top + 6, right - left, bottom - top);
+    g.fillStyle(iron, 1).fillRect(left, top, right - left, bottom - top);
+    g.fillStyle(ironHi, 1).fillRect(left, top, right - left, 10);
+    for (let y = top + 34; y < bottom - 10; y += 46) {
+      g.fillStyle(brassDark, 1).fillRect(left, y, right - left, 8);
+      g.fillStyle(brass, 1).fillRect(left, y, right - left, 3);
+      for (let x = left + 12; x < right - 4; x += 18) g.fillStyle(0xd8b060, 1).fillCircle(x, y + 5, 2.2);
+    }
+    // 正面の真鍮の縁と、のぞき窓
+    g.fillStyle(brass, 1).fillRect(right - 8, top, 8, bottom - top);
+    g.fillStyle(0x140f0b, 1).fillRect(right - 30, top + 52, 16, 8);
+    if (stage < 2) g.fillStyle(0xffa040, 0.6).fillRect(right - 28, top + 54, 12, 4);
+
+    // 傷み：へこみ・ひび・外れたリベット
+    if (stage >= 1) {
+      g.lineStyle(2, 0x0c0907, 1);
+      g.beginPath();
+      g.moveTo(right - 10, top + 90);
+      g.lineTo(right - 26, top + 112);
+      g.lineTo(right - 18, top + 130);
+      g.lineTo(right - 36, top + 156);
+      g.strokePath();
+      g.fillStyle(0x1a1612, 1).fillEllipse(right - 40, top + 200, 26, 16);
+      g.lineStyle(2, 0x0c0907, 1).lineBetween(tR - 4, top - 120, tR - 18, top - 96);
+    }
+    // 壊れかけ：はがれて傾いた鉄板、焦げ、火
+    if (stage >= 2) {
+      g.fillStyle(0x0b0806, 1).fillRect(right - 44, top + 120, 36, 58);
+      g.fillStyle(0xff7a2a, 0.35).fillRect(right - 40, top + 150, 28, 24);
+      g.fillStyle(ironHi, 1).fillTriangle(right - 4, top + 120, right + 22, top + 182, right - 8, top + 186);
+      g.fillStyle(0x0d0a08, 0.75).fillRect(cL, cT, cR - cL, 30);
+      g.lineStyle(3, 0x0c0907, 1).lineBetween(cL + 10, cT + 4, cL + 26, cT + 46);
+    }
+    this.scene.tweens.killTweensOf(this.baseFire);
+    this.baseFire.setVisible(stage >= 2).setPosition(right - 26, top + 162);
+    if (stage >= 2) this.scene.tweens.add({ targets: this.baseFire, alpha: 0.2, scale: 1.25, duration: 260, yoyo: true, repeat: -1 });
+  }
+
+  /** 拠点の絵があるとき：色を暗くし、ひびと火を重ねる */
+  private drawBaseDamage(stage: number): void {
+    const sp = this.baseSprite!;
+    const bi = this.L.baseImage!;
+    sp.setTint(Number(bi.damageTint[stage] ?? '0xffffff'));
+    const g = this.baseG;
+    const x0 = sp.x - sp.displayWidth;
+    const y0 = sp.y - sp.displayHeight;
+    const W = sp.displayWidth;
+    const H = sp.displayHeight;
+    const crack = (pts: number[][]) => {
+      g.lineStyle(2.5, 0x0c0907, 0.9);
+      g.beginPath();
+      g.moveTo(x0 + pts[0][0] * W, y0 + pts[0][1] * H);
+      for (const [px, py] of pts.slice(1)) g.lineTo(x0 + px * W, y0 + py * H);
+      g.strokePath();
+    };
+    if (stage >= 1) {
+      crack([[0.62, 0.42], [0.55, 0.5], [0.6, 0.56], [0.5, 0.66]]);
+      crack([[0.3, 0.2], [0.36, 0.28], [0.32, 0.34]]);
+      g.fillStyle(0x0c0907, 0.55).fillEllipse(x0 + 0.42 * W, y0 + 0.78 * H, 34, 18);
+    }
+    if (stage >= 2) {
+      crack([[0.2, 0.55], [0.3, 0.62], [0.26, 0.72], [0.38, 0.8]]);
+      crack([[0.75, 0.3], [0.68, 0.36], [0.72, 0.44]]);
+      g.fillStyle(0x080605, 0.8).fillRect(x0 + 0.5 * W, y0 + 0.6 * H, 0.16 * W, 0.1 * H);
+      g.fillStyle(0xff7a2a, 0.35).fillRect(x0 + 0.52 * W, y0 + 0.64 * H, 0.12 * W, 0.05 * H);
+    }
+    this.baseBeam.clear();
+    this.scene.tweens.killTweensOf(this.baseFire);
+    this.baseFire.setVisible(stage >= 2).setPosition(x0 + 0.58 * W, y0 + 0.66 * H);
+    if (stage >= 2) this.scene.tweens.add({ targets: this.baseFire, alpha: 0.2, scale: 1.25, duration: 260, yoyo: true, repeat: -1 });
   }
 
   // ---------- 見回す操作 ----------
@@ -358,18 +512,8 @@ export class FieldView {
   /** 「◀拠点」「前線▶」のボタン */
   private makeButtons(font: string, depth: number): void {
     const B = this.L.camButtons;
-    const make = (x: number, label: string, onTap: () => void) => {
-      const bg = this.scene.add
-        .rectangle(x, B.y, B.width, B.height, 0x1a1410, 0.75)
-        .setStrokeStyle(2, 0xd9a441)
-        .setDepth(depth)
-        .setInteractive({ useHandCursor: true });
-      this.scene.add
-        .text(x, B.y, label, { fontFamily: font, fontSize: `${B.fontSize}px`, color: '#f0d9a8', stroke: '#000', strokeThickness: 4 })
-        .setOrigin(0.5)
-        .setDepth(depth + 1);
-      bg.on('pointerdown', onTap);
-    };
+    const make = (x: number, label: string, onTap: () => void) =>
+      new PlateButton(this.scene, this.theme, { x, y: B.y, w: B.width, h: B.height, label, font, fontSize: B.fontSize, depth }, onTap);
     make(B.baseX, '◀ 拠点', () => this.lookAtBase());
     make(B.frontX, '前線 ▶', () => this.resumeFollow());
   }

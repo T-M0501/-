@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { PlateButton, type SteamTheme } from './SteamUi';
 
 export interface MenuLayout {
   button: { x: number; y: number; size: number; fontSize: number };
@@ -20,6 +21,7 @@ export interface MenuHelp {
 
 export interface MenuOptions {
   font: string;
+  theme: SteamTheme;
   depth: number;
   help: MenuHelp;
   getVolume: () => { sfx: number; bgm: number };
@@ -57,23 +59,14 @@ export class MenuOverlay {
     const W = scene.scale.gameSize.width;
     const H = scene.scale.gameSize.height;
     const B = L.button;
-    // ☰ボタン
-    const btn = scene.add
-      .rectangle(B.x, B.y, B.size, B.size, 0x1a1410, 0.85)
-      .setStrokeStyle(2, 0xd9a441)
-      .setDepth(o.depth)
-      .setInteractive({ useHandCursor: true });
-    scene.add
-      .text(B.x, B.y, '☰', { fontFamily: o.font, fontSize: `${B.fontSize}px`, color: '#f0d9a8' })
-      .setOrigin(0.5)
-      .setDepth(o.depth + 1);
+    // ☰ボタン（鉄の板に3本線）
+    new PlateButton(scene, o.theme, { x: B.x, y: B.y, w: B.size, h: B.size, font: o.font, fontSize: B.fontSize, depth: o.depth, icon: 'menu' }, () => this.open());
     // 転生できるようになったら、☰に印を付ける
     this.badge = scene.add
       .circle(B.x + B.size / 2 - 8, B.y - B.size / 2 + 8, 9, 0xc9a8e8)
       .setStrokeStyle(2, 0x000000)
       .setDepth(o.depth + 2)
       .setVisible(false);
-    btn.on('pointerdown', () => this.open());
 
     this.root = scene.add.container(0, 0).setDepth(o.depth + 50).setVisible(false);
     const shade = scene.add.rectangle(0, 0, W, H, 0x000000, 0.72).setOrigin(0, 0).setInteractive();
@@ -174,7 +167,7 @@ export class MenuOverlay {
       return t;
     };
     this.sfxText = vol(y, '効果音', 'sfx');
-    this.bgmText = vol(y + step, 'BGM', 'bgm');
+    this.bgmText = vol(y + step, '音楽', 'bgm');
     y += step * 3;
     this.resetText = this.row(c, rx, y, '', () => {
       const now = this.scene.time.now;

@@ -13,10 +13,11 @@ export interface ResultFxLayout {
 type Point = { x: number; y: number };
 
 /**
- * 出目で何が起きたかを見せる：図柄の窓から、行き先（戦場・コイン・防壁・ボス）へ光の玉が飛ぶ。
+ * 出目で何が起きたかを見せる：図柄の窓から、行き先（戦場・金貨・防壁・ボス）へ光の玉が飛ぶ。
  * 珍しい役の名前を台の上に出す。ガラクタの溜まり具合（防壁まであと何個）を見せる
  */
 export class ResultFx {
+  private gaugeStart = 0;
   private readonly junkBoxes: Phaser.GameObjects.Rectangle[] = [];
 
   constructor(
@@ -27,13 +28,15 @@ export class ResultFx {
     junkPerWall: number,
   ) {
     const G = L.junkGauge;
-    scene.add
+    const label = scene.add
       .text(G.x, G.y, '防壁', { fontFamily: font, fontSize: `${G.fontSize}px`, color: '#d9c7a0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0, 0.5)
       .setDepth(depth);
+    // 四角は「防壁」の文字の右から並べる（書体で文字の幅が変わっても重ならないように）
+    this.gaugeStart = G.x + label.width + G.gap * 2 + G.size / 2;
     for (let i = 0; i < junkPerWall; i++) {
       const box = scene.add
-        .rectangle(G.x + 50 + i * (G.size + G.gap), G.y, G.size, G.size, 0x8a6a3a, 0.15)
+        .rectangle(this.gaugeStart + i * (G.size + G.gap), G.y, G.size, G.size, 0x8a6a3a, 0.15)
         .setStrokeStyle(2, 0xd9c7a0)
         .setDepth(depth);
       this.junkBoxes.push(box);
@@ -42,7 +45,7 @@ export class ResultFx {
 
   get junkTarget(): Point {
     const G = this.L.junkGauge;
-    return { x: G.x + 50 + G.size, y: G.y };
+    return { x: this.gaugeStart + G.size, y: G.y };
   }
 
   /** ガラクタの溜まり具合 */
@@ -107,6 +110,36 @@ export class ResultFx {
   }
 
   /** リールが止まったときの、窓の一瞬の光 */
+  /** レア役の決まった止まり方：図柄の縁がビカッと光り、数回またたく */
+  rareFrame(rect: Phaser.Geom.Rectangle, color: number, pulses: number, ms: number): void {
+    const d = this.depth + 2;
+    const glow = this.scene.add
+      .rectangle(rect.centerX, rect.centerY, rect.width + 10, rect.height + 10)
+      .setStrokeStyle(14, color, 0.45)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(d);
+    const edge = this.scene.add
+      .rectangle(rect.centerX, rect.centerY, rect.width, rect.height)
+      .setStrokeStyle(5, 0xffffff, 1)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(d + 1);
+    const fill = this.scene.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height, color, 0.5).setBlendMode(Phaser.BlendModes.ADD).setDepth(d);
+    this.scene.tweens.add({ targets: fill, alpha: 0, duration: ms * 0.8, onComplete: () => fill.destroy() });
+    for (const g of [glow, edge]) g.setScale(1.12);
+    this.scene.tweens.add({ targets: [glow, edge], scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.scene.tweens.add({
+      targets: [glow, edge],
+      alpha: { from: 1, to: 0.25 },
+      duration: ms / 2,
+      yoyo: true,
+      repeat: pulses - 1,
+      onComplete: () => {
+        glow.destroy();
+        edge.destroy();
+      },
+    });
+  }
+
   stopFlash(rect: Phaser.Geom.Rectangle): void {
     const r = this.scene.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height, 0xffffff, 0.28).setDepth(this.depth - 1);
     this.scene.tweens.add({ targets: r, alpha: 0, duration: 140, onComplete: () => r.destroy() });

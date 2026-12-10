@@ -68,11 +68,11 @@ export interface BossState {
 export interface BattleConfig {
   /** rallyY：待つ位置。advanceY：戦闘中に進む位置（rallyY と同じなら進まない） */
   field: { laneLeft: number; laneRight: number; enemySpawnY: number; baseY: number; rallyY: number; advanceY?: number };
-  /** 射程の長い兵は、射程 × rangeFactor（最大 max）だけ後ろに立つ */
+  /** 射程の長いユニットは、射程 × rangeFactor（最大 max）だけ後ろに立つ */
   standBack?: { rangeFactor: number; max: number };
   /** 毎階層の準備：spins 回まわすまで敵が来ない（PlayScene が enablePrep で有効にする） */
   prep?: { spins: number };
-  /** スロットの出目で兵が出る確率（準備中／戦闘中） */
+  /** スロットの出目でユニットが出る確率（準備中／戦闘中） */
   deploy?: { prepChance: number; battleChance: number };
   baseHp: number;
   maxUnits: number;
@@ -129,7 +129,7 @@ export interface Fighter {
 
 export type BattleEvent =
   | { type: 'spawn'; fighter: Fighter }
-  | { type: 'attack'; id: number; targetId: number; side: Side; x1: number; y1: number; x2: number; y2: number; splash: number }
+  | { type: 'attack'; id: number; targetId: number; side: Side; x1: number; y1: number; x2: number; y2: number; splash: number; damage: number }
   | { type: 'death'; id: number; side: Side; x: number; y: number; coins: number }
   | { type: 'baseHit'; damage: number; x: number }
   | { type: 'floorStart'; floor: number }
@@ -151,7 +151,7 @@ export type BattleEvent =
 
 export type BattleState = 'prep' | 'starting' | 'fighting' | 'cleared' | 'defeated';
 
-/** スロットの出目で兵を出した結果。merged：満員なので同じ兵を格上げした */
+/** スロットの出目でユニットを出した結果。merged：満員なので同じユニットを格上げした */
 export type DeployResult =
   | { kind: 'spawned'; fighter: Fighter }
   | { kind: 'merged'; fighter: Fighter }
@@ -212,7 +212,7 @@ export class Battle {
   private spawnTimer = 0;
   private stateTimer = 0;
   private nextId = 1;
-  /** コインの強化による補正 */
+  /** 金貨の強化による補正 */
   private unitMult: Record<string, number> = {};
   private maxUnitsBonus = 0;
   private baseHpBonus = 0;
@@ -250,7 +250,7 @@ export class Battle {
     return this.cfg.maxUnits + this.maxUnitsBonus;
   }
 
-  /** 出撃している兵の数（防壁は数えない） */
+  /** 出撃しているユニットの数（防壁は数えない） */
   get allyCount(): number {
     return this.fighters.filter((f) => f.side === 'ally' && !f.wall).length;
   }
@@ -281,7 +281,7 @@ export class Battle {
     return targets.length;
   }
 
-  /** 蒸気の恵み：兵を最大体力の allyFraction、拠点を最大体力の baseFraction だけ回復 */
+  /** 蒸気の恵み：ユニットを最大体力の allyFraction、拠点を最大体力の baseFraction だけ回復 */
   heal(allyFraction: number, baseFraction: number): void {
     if (this.state === 'defeated') return;
     let allies = 0;
@@ -426,7 +426,7 @@ export class Battle {
   }
 
   /**
-   * 毎階層の準備を有効にする。階層の始めに兵を引き上げ、spins 回まわすまで敵を出さない。
+   * 毎階層の準備を有効にする。階層の始めにユニットを引き上げ、spins 回まわすまで敵を出さない。
    * 階層が始まったばかり（敵がまだ出ていない）なら、今の階層もすぐ準備にする
    */
   enablePrep(spins: number): void {
@@ -464,7 +464,7 @@ export class Battle {
   }
 
   private enterPrep(): void {
-    // 兵は階層ごとに作り直す（防壁は残す）
+    // ユニットは階層ごとに作り直す（防壁は残す）
     this.fighters = this.fighters.filter((f) => f.side === 'ally' && f.wall);
     this.state = 'prep';
     this.prepLeft = this.prepSpins;
@@ -472,8 +472,8 @@ export class Battle {
   }
 
   /**
-   * スロットの出目で兵を出す。準備中は prepChance、それ以外は battleChance の確率で出る。
-   * 満員なら、同じ種類でいちばん格の低い兵を1段上げる（上げられなければ full）
+   * スロットの出目でユニットを出す。準備中は prepChance、それ以外は battleChance の確率で出る。
+   * 満員なら、同じ種類でいちばん格の低いユニットを1段上げる（上げられなければ full）
    */
   deploy(unitId: string, tier: number): DeployResult {
     if (this.state === 'defeated') return { kind: 'full' };
@@ -758,7 +758,7 @@ export class Battle {
         events.push({ type: 'baseHit', damage: f.atk, x: f.x });
       }
     } else {
-      // 味方は、戦闘中は前へ進み、それ以外は待機線で待つ。射程の長い兵ほど後ろに立つ
+      // 味方は、戦闘中は前へ進み、それ以外は待機線で待つ。射程の長いユニットほど後ろに立つ
       const line = this.state === 'fighting' ? (field.advanceY ?? field.rallyY) : field.rallyY;
       const sb = this.cfg.standBack;
       const back = sb ? Math.min(f.range * sb.rangeFactor, sb.max) : 0;
@@ -785,7 +785,7 @@ export class Battle {
         if (Math.hypot(o.x - foe.x, o.y - foe.y) <= f.splash) o.hp -= atk;
       }
     }
-    events.push({ type: 'attack', id: f.id, targetId: foe.id, side: f.side, x1: f.x, y1: f.y, x2: foe.x, y2: foe.y, splash: f.splash });
+    events.push({ type: 'attack', id: f.id, targetId: foe.id, side: f.side, x1: f.x, y1: f.y, x2: foe.x, y2: foe.y, splash: f.splash, damage: atk });
   }
 
   private moveToward(f: Fighter, tx: number, ty: number, dist: number): void {
