@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import dialogueData from '../../data/dialogue.json';
 import layout from '../../data/layout.json';
+import { sfx } from '../ui/Sfx';
 import metaData from '../../data/meta.json';
 import { createRng, type Rng } from '../systems/rng';
 import { type DialogueBook } from '../systems/dialogue/dialogue';
@@ -150,6 +151,7 @@ export class RebirthScene extends Phaser.Scene {
     const cost = costFor(def, levelOf(this.state.levels, def.id));
     const next = buyMeta(def, this.state);
     if (!next) return;
+    sfx.play('buy');
     this.state = next;
     setMeta(this.registry, next);
     void persist(this.registry, null);

@@ -59,6 +59,7 @@ import { clearSave } from '../save/store';
 import helpData from '../../data/help.json';
 import { MenuOverlay } from '../ui/MenuOverlay';
 import { ResultFx } from '../ui/ResultFx';
+import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 
@@ -277,6 +278,11 @@ export class PlayScene extends Phaser.Scene {
     this.createMenu();
     this.fx = new ResultFx(this, layout.resultFx, FONT, HUD_DEPTH + 2, battleData.junkWall.junkPerWall);
     this.fx.setJunk(this.battle.junk);
+    // 音：最初のタップで鳴らせるようにし、BGM を始める
+    sfx.setVolume(getSettings(this.registry));
+    sfx.unlockOn(this.input);
+    sfx.setBgmMode(this.machine.inBonus ? 'bonus' : 'normal');
+    sfx.startBgm();
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -376,6 +382,7 @@ export class PlayScene extends Phaser.Scene {
     // 転生に向かっている間は、戦場を止める
     const events = this.rebirthing ? [] : this.battle.step(step);
     this.handleBattleEvents(events);
+    this.playBattleSounds(events);
     this.battleView.sync(this.battle.fighters, step);
     this.battleView.playEvents(events);
     this.field.update(this.frontX());
@@ -526,6 +533,7 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     this.lastSpinAt = this.time.now;
+    sfx.play('lever');
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
@@ -548,6 +556,7 @@ export class PlayScene extends Phaser.Scene {
       reel.start(() => {
         // 止まった列の窓が一瞬光る
         for (const rect of this.cellRects[i]) this.fx.stopFlash(rect);
+        sfx.play('reelStop', i * 2);
         stopped++;
         if (stopped === this.reels.length) this.onAllStopped();
       });
@@ -637,12 +646,18 @@ export class PlayScene extends Phaser.Scene {
     let orb = 0;
     for (const win of result.lineWins) {
       const role = roleById.get(win.role);
-      if (role?.bonus) this.fx.showRole(`${role.name}！`, '#ffd34d');
-      else if (role && rareRoles.has(role.id)) this.fx.showRole(role.name, '#bfe4ff');
+      if (role?.bonus) {
+        this.fx.showRole(`${role.name}！`, '#ffd34d');
+        sfx.play('bonus');
+      } else if (role && rareRoles.has(role.id)) {
+        this.fx.showRole(role.name, '#bfe4ff');
+        sfx.play('rare');
+      }
       if (win.coins <= 0) continue;
       const from = win.line >= 0 ? cellCenter(1, config.paylines[win.line][1]) : cellCenter(0, result.grid[0].indexOf(win.symbol));
       this.fx.fly(from, coinTarget, 'coin', orb++);
     }
+    if (coins > 0) sfx.play(result.lineWins.some((w) => w.coins > 0) ? 'win' : 'coin');
     const deployCells = result.grid.map((col) => col[config.deployRow]);
     deployCells.forEach((id, reel) => {
       if (symbolById.get(id)?.role === 'coin' && slotData.coinPerGearOnDeployRow > 0) this.fx.fly(cellCenter(reel, config.deployRow), coinTarget, 'coin', orb++);
@@ -667,6 +682,7 @@ export class PlayScene extends Phaser.Scene {
       const name = unitById.get(sp.unit)?.name ?? sp.unit;
       const r = this.battle.deploy(sp.unit, rank);
       if (r.kind === 'spawned' || r.kind === 'merged') {
+        sfx.play(r.fighter.tier >= rarityCfg.names.length - 1 ? 'proto' : r.kind === 'merged' ? 'merge' : 'spawn');
         const reel = deployCells.findIndex((id) => symbolById.get(id)?.unit === sp.unit);
         const color = Number(rarityCfg.colors[r.fighter.tier] ?? layout.resultFx.colors.unit);
         if (reel >= 0) this.fx.fly(cellCenter(reel, config.deployRow), layout.resultFx.unitTarget, rank >= 2 ? color : 'unit', orb++);
@@ -703,6 +719,7 @@ export class PlayScene extends Phaser.Scene {
     const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
     if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) {
       this.say('firstJam');
+      sfx.play('jam');
       const boss = this.battle.boss;
       if (boss) {
         const w = this.field.toWorld(boss.x, boss.y);
@@ -737,6 +754,9 @@ export class PlayScene extends Phaser.Scene {
 
   private handleMachineEvents(events: readonly MachineEvent[]): void {
     for (const e of events) {
+      if (e.type === 'notice') sfx.play('notice');
+      if (e.type === 'bonusStart') sfx.setBgmMode('bonus');
+      if (e.type === 'bonusEnd') sfx.setBgmMode('normal');
       switch (e.type) {
         case 'stage':
           this.applyStage(e.stage);
@@ -873,6 +893,7 @@ export class PlayScene extends Phaser.Scene {
   private buyUpgrade(def: UpgradeDef): void {
     const r = buy(def, this.levels, this.coins);
     if (!r) return;
+    sfx.play('buy');
     this.levels = r.levels;
     this.coins = r.coins;
     this.modifiers = this.currentModifiers();
@@ -882,6 +903,61 @@ export class PlayScene extends Phaser.Scene {
   }
 
   // ---------- 戦闘 ----------
+
+  /** 戦闘の音（同じ音の連打は Mixer が間引く） */
+  private playBattleSounds(events: readonly BattleEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'attack': {
+          if (e.side === 'enemy') {
+            sfx.play('enemyHit');
+            break;
+          }
+          const f = this.battle.fighters.find((x) => x.id === e.id);
+          sfx.play(f?.kind === 'tesla' ? 'zap' : f && f.range < layout.battleView.motion.meleeRange ? 'melee' : 'shot');
+          break;
+        }
+        case 'death':
+          sfx.play('death');
+          break;
+        case 'baseHit':
+          sfx.play('baseHit');
+          break;
+        case 'floorStart':
+          sfx.play('floorStart');
+          break;
+        case 'prepEnd':
+          sfx.play('prepEnd');
+          break;
+        case 'floorClear':
+          sfx.play('floorClear');
+          break;
+        case 'defeat':
+          sfx.play('defeat');
+          break;
+        case 'bossSpawn':
+          sfx.play('bossSpawn');
+          break;
+        case 'bossSpinStart':
+          sfx.play('bossReel');
+          break;
+        case 'bossSpecial':
+          sfx.play('bossSpecial');
+          break;
+        case 'strike':
+          sfx.play('strike');
+          break;
+        case 'heal':
+          sfx.play('heal');
+          break;
+        case 'wallBuilt':
+          sfx.play('wall');
+          break;
+        default:
+          break;
+      }
+    }
+  }
 
   private handleBattleEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
@@ -1011,6 +1087,8 @@ export class PlayScene extends Phaser.Scene {
       getVolume: () => getSettings(this.registry),
       setVolume: (v) => {
         setSettings(this.registry, { ...getSettings(this.registry), ...v });
+        sfx.setVolume(v);
+        sfx.play('button');
         this.save();
       },
       rebirthState: () => {
@@ -1026,6 +1104,7 @@ export class PlayScene extends Phaser.Scene {
         void clearSave().then(() => location.assign(location.pathname));
       },
       onOpenChange: (open) => {
+        sfx.play('button');
         // 開いている間は、戦場もリールもタイマーも止める
         this.paused = open;
         this.time.paused = open;

@@ -1,3 +1,63 @@
 {
-  "defaults": { "sfx": 0.6, "bgm": 0.3 }
+  "defaults": { "sfx": 0.6, "bgm": 0.3 },
+  "mixer": {
+    "maxVoices": 10,
+    "duckMs": 900,
+    "rules": {
+      "reelStop": { "minIntervalMs": 40 },
+      "shot": { "minIntervalMs": 70 },
+      "zap": { "minIntervalMs": 90 },
+      "melee": { "minIntervalMs": 70 },
+      "enemyHit": { "minIntervalMs": 80 },
+      "death": { "minIntervalMs": 60 },
+      "coin": { "minIntervalMs": 50 },
+      "orb": { "minIntervalMs": 60 },
+      "baseHit": { "minIntervalMs": 250 },
+      "notice": { "important": true, "duck": 0.5 },
+      "bonus": { "important": true, "duck": 0.7 },
+      "bossSpecial": { "important": true, "duck": 0.5 },
+      "strike": { "important": true, "duck": 0.4 },
+      "defeat": { "important": true, "duck": 0.6 },
+      "bossSpawn": { "important": true, "duck": 0.4 }
+    }
+  },
+  "sfx": {
+    "lever":      { "wave": "square", "freq": 140, "freqEnd": 60, "dur": 0.09, "gain": 0.35, "filter": 1200, "then": "hiss" },
+    "hiss":       { "wave": "noise", "dur": 0.35, "gain": 0.18, "filter": 4000, "attack": 0.02 },
+    "reelStop":   { "wave": "square", "freq": 220, "freqEnd": 90, "dur": 0.06, "gain": 0.3, "filter": 900 },
+    "coin":       { "wave": "triangle", "freq": 1320, "dur": 0.09, "gain": 0.22, "notes": [0, 7], "step": 0.05 },
+    "win":        { "wave": "triangle", "freq": 880, "dur": 0.12, "gain": 0.25, "notes": [0, 4, 7, 12], "step": 0.06 },
+    "rare":       { "wave": "square", "freq": 660, "dur": 0.1, "gain": 0.18, "filter": 3000, "notes": [0, 7, 12, 19, 24], "step": 0.05 },
+    "notice":     { "wave": "sawtooth", "freq": 900, "freqEnd": 1500, "dur": 0.7, "gain": 0.2, "filter": 2600, "attack": 0.05, "then": "hiss" },
+    "bonus":      { "wave": "square", "freq": 523, "dur": 0.16, "gain": 0.22, "filter": 3500, "notes": [0, 4, 7, 12, 7, 12, 16, 19], "step": 0.1 },
+    "orb":        { "wave": "sine", "freq": 700, "freqEnd": 1400, "dur": 0.12, "gain": 0.12 },
+    "spawn":      { "wave": "sine", "freq": 300, "freqEnd": 600, "dur": 0.14, "gain": 0.22, "then": "hiss" },
+    "merge":      { "wave": "triangle", "freq": 440, "dur": 0.1, "gain": 0.25, "notes": [0, 5, 9, 12], "step": 0.05 },
+    "proto":      { "wave": "square", "freq": 392, "dur": 0.18, "gain": 0.2, "filter": 2800, "notes": [0, 7, 12, 16, 19, 24], "step": 0.08 },
+    "shot":       { "wave": "noise", "dur": 0.07, "gain": 0.16, "filter": 2500 },
+    "zap":        { "wave": "sawtooth", "freq": 1800, "freqEnd": 300, "dur": 0.1, "gain": 0.12, "filter": 4000 },
+    "melee":      { "wave": "square", "freq": 120, "freqEnd": 50, "dur": 0.08, "gain": 0.28, "filter": 700 },
+    "enemyHit":   { "wave": "square", "freq": 180, "freqEnd": 110, "dur": 0.06, "gain": 0.16, "filter": 1200 },
+    "death":      { "wave": "noise", "dur": 0.18, "gain": 0.2, "filter": 1200 },
+    "baseHit":    { "wave": "sine", "freq": 90, "freqEnd": 40, "dur": 0.3, "gain": 0.45 },
+    "wall":       { "wave": "square", "freq": 260, "freqEnd": 140, "dur": 0.12, "gain": 0.25, "filter": 1500, "notes": [0, -5], "step": 0.08 },
+    "floorStart": { "wave": "sine", "freq": 660, "dur": 0.8, "gain": 0.25, "notes": [0, 0], "step": 0.35, "attack": 0.005 },
+    "prepEnd":    { "wave": "square", "freq": 780, "dur": 0.12, "gain": 0.18, "filter": 2200, "notes": [0, 0, 0], "step": 0.16 },
+    "floorClear": { "wave": "triangle", "freq": 523, "dur": 0.2, "gain": 0.25, "notes": [0, 4, 7, 12, 16], "step": 0.09 },
+    "defeat":     { "wave": "sawtooth", "freq": 330, "dur": 0.3, "gain": 0.18, "filter": 1500, "notes": [0, -2, -4, -7], "step": 0.22 },
+    "bossSpawn":  { "wave": "sawtooth", "freq": 110, "freqEnd": 82, "dur": 1.0, "gain": 0.3, "filter": 800, "attack": 0.1 },
+    "bossSpecial":{ "wave": "noise", "dur": 0.7, "gain": 0.4, "filter": 600, "then": "baseHit" },
+    "bossReel":   { "wave": "square", "freq": 300, "dur": 0.05, "gain": 0.1, "filter": 1500 },
+    "jam":        { "wave": "square", "freq": 1200, "freqEnd": 400, "dur": 0.15, "gain": 0.15, "filter": 3000 },
+    "strike":     { "wave": "noise", "dur": 0.9, "gain": 0.4, "filter": 3000, "attack": 0.01 },
+    "heal":       { "wave": "sine", "freq": 523, "dur": 0.2, "gain": 0.2, "notes": [0, 4, 7], "step": 0.1 },
+    "button":     { "wave": "square", "freq": 600, "freqEnd": 400, "dur": 0.04, "gain": 0.15, "filter": 2000 },
+    "buy":        { "wave": "triangle", "freq": 988, "dur": 0.1, "gain": 0.22, "notes": [0, 5], "step": 0.07 }
+  },
+  "bgm": {
+    "tempo": 84,
+    "root": 110,
+    "normal": { "bass": [0, 0, -4, -2, 0, 0, 3, -2], "arp": [12, 15, 19, 15, 12, 15, 19, 22], "arpGain": 0.05, "bassGain": 0.12, "tick": 0.03 },
+    "bonus":  { "bass": [0, 0, 5, 7, 0, 0, 5, 7], "arp": [12, 16, 19, 24, 19, 16, 12, 16], "arpGain": 0.06, "bassGain": 0.12, "tick": 0.04, "tempoMult": 1.4 }
+  }
 }
