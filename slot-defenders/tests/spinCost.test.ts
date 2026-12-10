@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { spinCharge, spinPrice, type SpinCostConfig } from '../src/systems/slot/spinCost';
+
+const cfg: SpinCostConfig = { base: 2, perSpin: 0.5, floorGrowth: 0.1, freeReplay: true, freeInBonus: true, rescueWhenNoUnits: true, rescueInPrep: true };
+const base = { floor: 1, paidSpins: 0, coins: 100, replay: false, inBonus: false, allies: 3, inPrep: false };
+
+describe('spinPrice', () => {
+  it('同じ階層で回すほど高くなる', () => {
+    expect(spinPrice(cfg, 1, 0)).toBe(2);
+    expect(spinPrice(cfg, 1, 2)).toBe(4);
+    expect(spinPrice(cfg, 1, 4)).toBe(6);
+  });
+  it('深い階層ほど高い。最低でも1', () => {
+    expect(spinPrice(cfg, 11, 0)).toBe(Math.round(2 * Math.pow(1.1, 10)));
+    expect(spinPrice({ ...cfg, base: 0.1 }, 1, 0)).toBe(1);
+  });
+});
+
+describe('spinCharge', () => {
+  it('ふつうは値段を払い、回数に数える', () => {
+    expect(spinCharge(cfg, base)).toEqual({ ok: true, cost: 2, price: 2, counts: true, free: null });
+  });
+  it('再始動の次とボーナス中は無料で、数えない', () => {
+    expect(spinCharge(cfg, { ...base, replay: true })).toMatchObject({ ok: true, cost: 0, counts: false, free: 'replay' });
+    expect(spinCharge(cfg, { ...base, inBonus: true })).toMatchObject({ ok: true, cost: 0, counts: false, free: 'bonus' });
+  });
+  it('足りなければ回せない。味方が0か準備中なら無料で回せる', () => {
+    expect(spinCharge(cfg, { ...base, coins: 1 })).toMatchObject({ ok: false, cost: 2 });
+    expect(spinCharge(cfg, { ...base, coins: 1, allies: 0 })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
+    expect(spinCharge(cfg, { ...base, coins: 1, inPrep: true })).toMatchObject({ ok: true, cost: 0, free: 'rescue' });
+    expect(spinCharge({ ...cfg, rescueWhenNoUnits: false }, { ...base, coins: 1, allies: 0 }).ok).toBe(false);
+  });
+});

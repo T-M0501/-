@@ -161,7 +161,7 @@ describe('めぐり釜の状態', () => {
     expect(run()).toEqual(run());
   });
 
-  it('長く回すと、ボーナスの合算確率はおおむね1/120〜1/250、天井まで行くのはまれ', () => {
+  it('長く回すと、ボーナスの合算確率はおおむね1/60〜1/120、天井まで行くのはまれ', () => {
     const m = make();
     const rng = createRng(12345);
     let normal = 0;
@@ -175,8 +175,8 @@ describe('めぐり釜の状態', () => {
       }
     }
     const per = normal / bonuses;
-    expect(per).toBeGreaterThan(120);
-    expect(per).toBeLessThan(250);
+    expect(per).toBeGreaterThan(60);
+    expect(per).toBeLessThan(120);
     expect(ceilings / bonuses).toBeLessThan(0.05);
   });
 });
