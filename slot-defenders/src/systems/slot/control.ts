@@ -40,6 +40,8 @@ function better(a: Outlook, b: Outlook): boolean {
  * 3. 滑りが少ない（狙って押した位置に、そのまま止まる）
  */
 export function chooseStop(config: SlotConfig, req: ControlRequest): number {
+  const fixed = fixedStop(config, req);
+  if (fixed) return fixed.stop;
   const len = config.reels[req.reel].length;
   const judge = makeJudge(config, req.target);
   const rest = req.stops.map((s, i) => (s === null && i !== req.reel ? i : -1)).filter((i) => i >= 0);
@@ -118,6 +120,47 @@ function makeJudge(config: SlotConfig, target: string | null): (stops: number[])
     return hit ? HIT : NONE;
   };
 }
+/**
+ * レア役の決まった止まり方（slot.json の rareStops）。押した位置から先へ、何コマでも滑らせて
+ * その形になる位置を探す（当選していない役が出ない位置のうち、いちばん近いもの）。
+ * 当てはまらないリール・役なら null。rows は光らせる行
+ */
+export function fixedStop(config: SlotConfig, req: ControlRequest): { stop: number; rows: number[] } | null {
+  const rs = req.target ? config.rareStops?.[req.target] : undefined;
+  const role = config.roles.find((r) => r.id === req.target);
+  if (!rs || !role) return null;
+  const reels = rs.type === 'tenpai' ? rs.reels : [rs.reel];
+  if (!reels.includes(req.reel)) return null;
+  const strip = config.reels[req.reel];
+  const len = strip.length;
+  const stops = req.stops.map((s) => s ?? 0);
+  const rowsOf = (reel: number, stop: number): number[] =>
+    [0, 1, 2].filter((row) => config.reels[reel][mod(stop + 1 - row, config.reels[reel].length)] === role.symbol);
+  const judge = makeJudge(config, req.target);
+  const rest = req.stops.map((s, i) => (s === null && i !== req.reel ? i : -1)).filter((i) => i >= 0);
+  let best: { stop: number; rows: number[]; violation: number } | null = null;
+  for (let slip = 0; slip < len; slip++) {
+    const stop = mod(req.press + slip, len);
+    let rows = rowsOf(req.reel, stop);
+    if (rs.type === 'row') rows = rows.filter((r) => r === rs.row);
+    else {
+      // もう一方のリールが止まっていれば、その図柄と同じ当たりの線に並ぶ行だけ
+      const other = rs.reels.find((r) => r !== req.reel && req.stops[r] !== null && req.stops[r] !== undefined);
+      if (other !== undefined) {
+        const otherRows = rowsOf(other, req.stops[other]!);
+        rows = rows.filter((row) => config.paylines.some((line) => line[req.reel] === row && otherRows.includes(line[other])));
+      }
+    }
+    if (rows.length === 0) continue;
+    stops[req.reel] = stop;
+    const violation = outlook(config, stops, rest, judge).violation;
+    if (!best || violation < best.violation - 1e-9) best = { stop, rows, violation };
+    if (violation === 0) break;
+  }
+  // 当選していない役が出てしまう形しか無ければ、ふつうの制御にまかせる
+  return best && best.violation <= 1e-9 ? { stop: best.stop, rows: best.rows } : null;
+}
+
 /** オートや目押しで「この役を狙う」ときの押す位置。役の図柄を中段に置く位置を返す */
 export function aimPress(config: SlotConfig, reel: number, symbol: string): number | null {
   const i = config.reels[reel].indexOf(symbol);

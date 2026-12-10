@@ -44,7 +44,8 @@
     "stageFadeMs": 700,
     "camButtons": { "y": 676, "width": 130, "height": 70, "baseX": 480, "frontX": 990, "fontSize": 24 }
   },
-  "resultFx": { "flyMs": 520, "stagger": 90, "orbRadius": 9, "arcHeight": 90, "colors": { "unit": "0xbfe4ff", "coin": "0xffd34d", "junk": "0xb08850", "jam": "0x7ff0ff" }, "unitTarget": { "x": 450, "y": 520 }, "role": { "x": 196, "y": 300, "fontSize": 52 }, "junkGauge": { "x": 660, "y": 32, "size": 22, "gap": 6, "fontSize": 22 } },
+  "resultFx": {
+    "rareFrame": { "pulses": 3, "ms": 520, "colors": { "gear": "0xff9a50", "lightning": "0x8fd8ff", "hammer": "0xffd34d", "cannon": "0xffb060" } }, "flyMs": 520, "stagger": 90, "orbRadius": 9, "arcHeight": 90, "colors": { "unit": "0xbfe4ff", "coin": "0xffd34d", "junk": "0xb08850", "jam": "0x7ff0ff" }, "unitTarget": { "x": 450, "y": 520 }, "role": { "x": 196, "y": 300, "fontSize": 52 }, "junkGauge": { "x": 660, "y": 32, "size": 22, "gap": 6, "fontSize": 22 } },
   "menu": { "button": { "x": 1240, "y": 40, "size": 68, "fontSize": 38 }, "panel": { "width": 1040, "height": 560 }, "rowHeight": 86, "rowWidth": 400, "fontSize": 30, "confirmMs": 3000, "volumeStep": 0.1 },
   "rewind": { "delayMs": 1600, "fadeMs": 500, "spinMs": 1100, "clockRadius": 150 },
   "shop": {

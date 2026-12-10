@@ -36,7 +36,7 @@ import {
   type RunSummary,
 } from '../systems/meta/meta';
 import { createRng, type Rng } from '../systems/rng';
-import { aimPress, chooseStop } from '../systems/slot/control';
+import { aimPress, chooseStop, fixedStop } from '../systems/slot/control';
 import { pickEffect, situationOf, type EffectDef, type PresentationConfig } from '../systems/slot/presentation';
 import { SlotMachine, type BonusDef, type LotteryConfig, type MachineEvent, type SpinPlan } from '../systems/slot/machine';
 import {
@@ -118,6 +118,8 @@ export class PlayScene extends Phaser.Scene {
   private autoBg!: Phaser.GameObjects.Rectangle;
   /** 窓の位置（画面座標）。[リール][行] */
   private cellRects: Phaser.Geom.Rectangle[][] = [];
+  /** リールごとの、止まったときに縁を光らせる行（レア役の決まった止まり方） */
+  private rareGlow: ({ rows: number[]; symbol: string } | null)[] = [];
   private dialogue!: DialogueBox;
   private book!: DialogueBook;
   private spinCount = 0;
@@ -138,6 +140,7 @@ export class PlayScene extends Phaser.Scene {
   private lastReplay = false;
   /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
   private forcedEffects: string[] = [];
+  private forcedRoles: string[] = [];
   /** 結晶で買った永久強化の効果（転生しても残る） */
   private meta!: MetaModifiers;
   /** この周で到達した最高の階層と、倒したボスの数（転生のときの結晶の計算に使う） */
@@ -230,6 +233,8 @@ export class PlayScene extends Phaser.Scene {
     const flag = params.get('flag');
     // 開発・確認用：?fx=thunder,cutin（回すたびに順に演出）、?wall=1（防壁を積んだ状態で始める）
     this.forcedEffects = (params.get('fx') ?? '').split(',').filter((x) => x);
+    // 開発・確認用：?role=suika,cherry_weak（回すたびに順にその小役が当たったことにする）
+    this.forcedRoles = (params.get('role') ?? '').split(',').filter((x) => roleById.has(x));
     if (flag === 'big' || flag === 'reg') {
       this.machine.carried = flag;
       this.machine.noticed = true;
@@ -546,7 +551,10 @@ export class PlayScene extends Phaser.Scene {
     this.spinCount++;
     this.manualStop = false;
     this.decided = this.reels.map(() => null);
+    this.rareGlow = this.reels.map(() => null);
     this.plan = this.machine.beginSpin(this.rng);
+    const forcedRole = this.forcedRoles.shift();
+    if (forcedRole) this.plan = { ...this.plan, small: forcedRole, target: forcedRole };
     this.handleMachineEvents(this.plan.events);
     if (this.plan.small && rareRoles.has(this.plan.small)) this.say('firstRare');
     // 演出は、出目ではなく内部抽選の結果から選ぶ（レバーを叩いた瞬間に出る）
@@ -563,6 +571,14 @@ export class PlayScene extends Phaser.Scene {
         // 止まった列の窓が一瞬光る
         for (const rect of this.cellRects[i]) this.fx.stopFlash(rect);
         sfx.play('reelStop', i * 2);
+        // レア役の決まった止まり方：その図柄の縁を光らせる
+        const glow = this.rareGlow[i];
+        if (glow) {
+          const rf = layout.resultFx.rareFrame;
+          const color = Number((rf.colors as Record<string, string>)[glow.symbol] ?? '0xffe27a');
+          for (const row of glow.rows) this.fx.rareFrame(this.cellRects[i][row], color, rf.pulses, rf.ms);
+          sfx.play('tenpai', i * 2);
+        }
         stopped++;
         if (stopped === this.reels.length) this.onAllStopped();
       });
@@ -596,7 +612,11 @@ export class PlayScene extends Phaser.Scene {
 
   /** 押した位置から、リール制御で止める図柄を決めて止める */
   private stopReel(reel: number, press: number, how: 'slip' | 'travel'): void {
-    const stop = chooseStop(config, { stops: this.decided, reel, press, target: this.plan?.target ?? null });
+    const req = { stops: this.decided, reel, press, target: this.plan?.target ?? null };
+    const fixed = fixedStop(config, req);
+    const stop = chooseStop(config, req);
+    const symbol = fixed ? config.roles.find((r) => r.id === req.target)?.symbol : undefined;
+    this.rareGlow[reel] = fixed && symbol ? { rows: fixed.rows, symbol } : null;
     this.decided[reel] = stop;
     this.reels[reel].requestStop(stop, how);
   }

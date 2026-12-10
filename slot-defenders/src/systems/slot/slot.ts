@@ -42,7 +42,14 @@ export interface SlotConfig {
   /** 出撃の行に歯車が1つあるごとのコイン */
   coinPerGearOnDeployRow: number;
   roles: RoleDef[];
+  /**
+   * レア役を引いたときの、決まった止まり方（スロットに詳しくなくても分かるように）。
+   * tenpai：左と中のリールで、その図柄が当たりの線の上に2つ並ぶ（テンパイ）／ row：左リールのその行に止める
+   */
+  rareStops?: Record<string, RareStop>;
 }
+
+export type RareStop = { type: 'tenpai'; reels: number[] } | { type: 'row'; reel: number; row: number };
 
 export interface LineWin {
   /** 線の番号。左リールだけで成立する役は -1 */

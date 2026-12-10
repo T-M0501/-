@@ -7,6 +7,13 @@
   "paylines": [[1, 1, 1], [0, 0, 0], [2, 2, 2], [0, 1, 2], [2, 1, 0]],
   "deployRow": 1,
   "maxSlip": 4,
+  "rareStops": {
+    "cherry_weak": { "type": "row", "reel": 0, "row": 2 },
+    "cherry_strong": { "type": "row", "reel": 0, "row": 1 },
+    "suika": { "type": "tenpai", "reels": [0, 1] },
+    "chance": { "type": "tenpai", "reels": [0, 1] },
+    "strong_bell": { "type": "tenpai", "reels": [0, 1] }
+  },
   "coinPerGearOnDeployRow": 2,
   "roles": [
     { "id": "replay", "name": "再始動", "kind": "line", "symbol": "propeller", "coins": 0, "replay": true },

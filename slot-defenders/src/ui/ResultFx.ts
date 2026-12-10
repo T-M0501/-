@@ -107,6 +107,36 @@ export class ResultFx {
   }
 
   /** リールが止まったときの、窓の一瞬の光 */
+  /** レア役の決まった止まり方：図柄の縁がビカッと光り、数回またたく */
+  rareFrame(rect: Phaser.Geom.Rectangle, color: number, pulses: number, ms: number): void {
+    const d = this.depth + 2;
+    const glow = this.scene.add
+      .rectangle(rect.centerX, rect.centerY, rect.width + 10, rect.height + 10)
+      .setStrokeStyle(14, color, 0.45)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(d);
+    const edge = this.scene.add
+      .rectangle(rect.centerX, rect.centerY, rect.width, rect.height)
+      .setStrokeStyle(5, 0xffffff, 1)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(d + 1);
+    const fill = this.scene.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height, color, 0.5).setBlendMode(Phaser.BlendModes.ADD).setDepth(d);
+    this.scene.tweens.add({ targets: fill, alpha: 0, duration: ms * 0.8, onComplete: () => fill.destroy() });
+    for (const g of [glow, edge]) g.setScale(1.12);
+    this.scene.tweens.add({ targets: [glow, edge], scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.scene.tweens.add({
+      targets: [glow, edge],
+      alpha: { from: 1, to: 0.25 },
+      duration: ms / 2,
+      yoyo: true,
+      repeat: pulses - 1,
+      onComplete: () => {
+        glow.destroy();
+        edge.destroy();
+      },
+    });
+  }
+
   stopFlash(rect: Phaser.Geom.Rectangle): void {
     const r = this.scene.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height, 0xffffff, 0.28).setDepth(this.depth - 1);
     this.scene.tweens.add({ targets: r, alpha: 0, duration: 140, onComplete: () => r.destroy() });

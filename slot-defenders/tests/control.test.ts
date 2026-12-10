@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import slotData from '../data/slot.json';
 import { createRng } from '../src/systems/rng';
-import { aimPress, chooseStop } from '../src/systems/slot/control';
+import { aimPress, chooseStop, fixedStop } from '../src/systems/slot/control';
 import { detectRoles, gridFromStops, mod, type SlotConfig } from '../src/systems/slot/slot';
 
 const config = slotData as unknown as SlotConfig;
@@ -10,9 +10,10 @@ const config = slotData as unknown as SlotConfig;
 function play(target: string | null, presses: number[], order = [0, 1, 2]): string[] {
   const stops: (number | null)[] = [null, null, null];
   for (const reel of order) {
-    const stop = chooseStop(config, { stops, reel, press: presses[reel], target });
-    // 押した位置から最大 maxSlip コマ以内に止まる
-    expect(mod(stop - presses[reel], config.reels[reel].length)).toBeLessThanOrEqual(config.maxSlip);
+    const req = { stops, reel, press: presses[reel], target };
+    const stop = chooseStop(config, req);
+    // 押した位置から最大 maxSlip コマ以内に止まる（レア役の決まった止まり方は除く）
+    if (!fixedStop(config, req)) expect(mod(stop - presses[reel], config.reels[reel].length)).toBeLessThanOrEqual(config.maxSlip);
     stops[reel] = stop;
   }
   return detectRoles(gridFromStops(config.reels, stops as number[]), config).map((w) => w.role);
@@ -79,5 +80,38 @@ describe('リール制御', () => {
     const gear = config.reels[0].indexOf('gear');
     // 歯車が上段に来る少し手前で押す
     expect(play('cherry_weak', [mod(gear - 3, 21), 0, 0])).toContain('cherry_weak');
+  });
+});
+
+describe('レア役の決まった止まり方（rareStops）', () => {
+  const rng = createRng(77);
+  const randomPresses = () => [0, 1, 2].map((r) => rng.int(0, config.reels[r].length - 1));
+  const at = (stops: number[], reel: number, row: number) => config.reels[reel][mod(stops[reel] + 1 - row, config.reels[reel].length)];
+
+  it('稲妻・鉄槌目・砲撃は、左から押せば、どこで押しても左と中が当たりの線の上に並ぶ（テンパイ）', () => {
+    for (const target of ['suika', 'chance', 'strong_bell']) {
+      const symbol = config.roles.find((r) => r.id === target)!.symbol;
+      for (let n = 0; n < 60; n++) {
+        const presses = randomPresses();
+        const stops: (number | null)[] = [null, null, null];
+        for (const reel of [0, 1]) stops[reel] = chooseStop(config, { stops, reel, press: presses[reel], target });
+        const s = stops as number[];
+        const tenpai = config.paylines.some((line) => at(s, 0, line[0]) === symbol && at(s, 1, line[1]) === symbol);
+        expect(tenpai).toBe(true);
+      }
+    }
+  });
+
+  it('角歯車は左の下段、中段歯車は左の中段に、どこで押しても止まる', () => {
+    for (const [target, row] of [
+      ['cherry_weak', 2],
+      ['cherry_strong', 1],
+    ] as const) {
+      for (let n = 0; n < 60; n++) {
+        const stop = chooseStop(config, { stops: [null, null, null], reel: 0, press: randomPresses()[0], target });
+        expect(at([stop, 0, 0], 0, row)).toBe('gear');
+        expect(play(target, [mod(stop, 21), ...randomPresses().slice(1)])).toContain(target);
+      }
+    }
   });
 });

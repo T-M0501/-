@@ -62,7 +62,7 @@ slot-defenders/
 └─ tests/
 ```
 
-ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?floor=5` を付けるとその階層から始まる。`?flag=big`（または `reg`）でボーナスが告知された状態から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
+ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?floor=5` を付けるとその階層から始まる。`?flag=big`（または `reg`）でボーナスが告知された状態から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?role=suika,cherry_weak` で回すたびに順にその小役が当たったことにする。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
 
 画像は `public/assets/slot-defenders/`（ゲームの中からは `../assets/slot-defenders/` で読む）。出典は `public/assets/CREDITS.md`。
 
@@ -90,4 +90,5 @@ slot-defenders/
   - [x] 7 音の不具合（Android）：指を離したとき（pointerup / touchend / click）にも音を有効にし、鳴るまで試し直す
   - [x] 8 一戦を長く：1階層 約30秒（スピン約10回）→ 約50〜90秒（スピン約16〜30回）。敵の数 8＋1/階層（最大24）、出てくる間隔 4.8秒。放置の1階層も70秒に
   - [x] 9 迫力：攻撃モーション（型は layout.json の battleView.attack.styles。構え→打つ。銃は銃口の光と弾、砲は放物線の砲弾と爆発、電撃は稲妻、近接は斬撃の弧と火花）、ダメージの数字、撃破で部品と煙が飛ぶ、ボスの最期は連続の爆発、画面の揺れ（大砲・重い近接・ボス・ボーナス開始）、音（cannon・explode）。攻撃の音は打つ瞬間に鳴らす
+  - [x] 11 レア役の決まった止まり方（slot.json の rareStops）：稲妻・鉄槌目・砲撃は左と中のリールが当たりの線の上に並ぶ（テンパイ）、角歯車は左の下段、中段歯車は左の中段。押した位置に関係なく止まる（当選していない役が出るときはふつうの制御）。止まった図柄の縁がビカッと光り、音が鳴る（layout.json の resultFx.rareFrame）（テスト付き）
   - [ ] 10 見た目：ボタンと書体をテーマに合わせる、拠点のデザインを考え直す（作る前に案を出して相談）
