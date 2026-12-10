@@ -37,6 +37,8 @@ export interface FieldLayout {
   baseWidth: number;
   /** 「◀拠点」で、baseX からどれだけ左を画面の左端にするか */
   baseLookOffset: number;
+  /** 拠点の絵（めぐり釜を横から見た姿）。無ければ仮の門を描く */
+  baseImage?: { image: string; height: number; bottomOffset: number; rightGap: number; damageTint: string[] };
 }
 
 /** 戦闘の計算に使う道の決まり（battle.json の field） */
@@ -78,6 +80,7 @@ export class FieldView {
   private baseFire!: Phaser.GameObjects.Arc;
   private baseBeam!: Phaser.GameObjects.Graphics;
   private baseStage = -1;
+  private baseSprite: Phaser.GameObjects.Image | null = null;
   private fog!: Phaser.GameObjects.TileSprite;
   private glow!: Phaser.GameObjects.Rectangle;
   private sky!: Phaser.GameObjects.Rectangle;
@@ -330,6 +333,14 @@ export class FieldView {
       .setDepth(L.groundBottom + 51)
       .setVisible(false);
     this.baseBeam = s.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(L.groundBottom + 49);
+    const bi = L.baseImage;
+    if (bi && s.textures.exists('fld_base')) {
+      this.baseSprite = s.add
+        .image(L.baseX - bi.rightGap, o + L.groundBottom + bi.bottomOffset, 'fld_base')
+        .setOrigin(1, 1)
+        .setDepth(L.groundBottom + 50);
+      this.baseSprite.setScale(bi.height / this.baseSprite.height);
+    }
     this.drawBase(0);
     this.fog = s.add
       .tileSprite(0, o + L.groundTop - 120, this.W, 260, 'fld_fog')
@@ -357,6 +368,10 @@ export class FieldView {
     const L = this.L;
     const g = this.baseG.clear();
     const o = L.worldOriginY;
+    if (this.baseSprite) {
+      this.drawBaseDamage(stage);
+      return;
+    }
     const right = L.baseX - 24; // 門の正面（右の面）
     const left = L.baseX - L.baseWidth;
     const top = o + L.groundTop - 70; // 門の上
@@ -433,6 +448,40 @@ export class FieldView {
     }
     this.scene.tweens.killTweensOf(this.baseFire);
     this.baseFire.setVisible(stage >= 2).setPosition(right - 26, top + 162);
+    if (stage >= 2) this.scene.tweens.add({ targets: this.baseFire, alpha: 0.2, scale: 1.25, duration: 260, yoyo: true, repeat: -1 });
+  }
+
+  /** 拠点の絵があるとき：色を暗くし、ひびと火を重ねる */
+  private drawBaseDamage(stage: number): void {
+    const sp = this.baseSprite!;
+    const bi = this.L.baseImage!;
+    sp.setTint(Number(bi.damageTint[stage] ?? '0xffffff'));
+    const g = this.baseG;
+    const x0 = sp.x - sp.displayWidth;
+    const y0 = sp.y - sp.displayHeight;
+    const W = sp.displayWidth;
+    const H = sp.displayHeight;
+    const crack = (pts: number[][]) => {
+      g.lineStyle(2.5, 0x0c0907, 0.9);
+      g.beginPath();
+      g.moveTo(x0 + pts[0][0] * W, y0 + pts[0][1] * H);
+      for (const [px, py] of pts.slice(1)) g.lineTo(x0 + px * W, y0 + py * H);
+      g.strokePath();
+    };
+    if (stage >= 1) {
+      crack([[0.62, 0.42], [0.55, 0.5], [0.6, 0.56], [0.5, 0.66]]);
+      crack([[0.3, 0.2], [0.36, 0.28], [0.32, 0.34]]);
+      g.fillStyle(0x0c0907, 0.55).fillEllipse(x0 + 0.42 * W, y0 + 0.78 * H, 34, 18);
+    }
+    if (stage >= 2) {
+      crack([[0.2, 0.55], [0.3, 0.62], [0.26, 0.72], [0.38, 0.8]]);
+      crack([[0.75, 0.3], [0.68, 0.36], [0.72, 0.44]]);
+      g.fillStyle(0x080605, 0.8).fillRect(x0 + 0.5 * W, y0 + 0.6 * H, 0.16 * W, 0.1 * H);
+      g.fillStyle(0xff7a2a, 0.35).fillRect(x0 + 0.52 * W, y0 + 0.64 * H, 0.12 * W, 0.05 * H);
+    }
+    this.baseBeam.clear();
+    this.scene.tweens.killTweensOf(this.baseFire);
+    this.baseFire.setVisible(stage >= 2).setPosition(x0 + 0.58 * W, y0 + 0.66 * H);
     if (stage >= 2) this.scene.tweens.add({ targets: this.baseFire, alpha: 0.2, scale: 1.25, duration: 260, yoyo: true, repeat: -1 });
   }
 

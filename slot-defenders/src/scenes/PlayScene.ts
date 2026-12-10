@@ -820,7 +820,7 @@ export class PlayScene extends Phaser.Scene {
     if (roleNames.length > 0) lines.push(`【${[...new Set(roleNames)].join('・')}】`);
     if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
     if (merged.length > 0) lines.push('格上げ：' + merged.join('・'));
-    if (missed > 0 && deployed.length + merged.length === 0) lines.push('ユニットは鋳られなかった（戦闘中は出にくい）');
+    if (missed > 0 && deployed.length + merged.length === 0) lines.push('ユニットは鋳られず（戦闘中は出にくい）');
     if (full) lines.push('満員で、重ねられるユニットもいない');
     if (coins > 0) lines.push(`金貨 +${coins}`);
     // 中段のガラクタが溜まると、ハズレが防壁を積む
