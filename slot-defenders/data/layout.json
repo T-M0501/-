@@ -38,7 +38,7 @@
   "field": {
     "viewLeft": 400, "viewTop": 0, "viewWidth": 880, "viewHeight": 720, "worldOriginY": 10000,
     "baseX": 270, "xScale": 1, "padRight": 160, "baseDamage": [0.66, 0.33], "baseWidth": 150, "baseLookOffset": 270,
-    "baseImage": { "image": "base/55_base_side_lamp.webp", "height": 340, "bottomOffset": 48, "rightGap": 4, "damageTint": ["0xffffff", "0xc9b49a", "0x8c6c5c"] },
+    "baseImage": { "image": "base/56_base_side_lever.webp", "height": 340, "bottomOffset": 48, "rightGap": 4, "damageTint": ["0xffffff", "0xc9b49a", "0x8c6c5c"] },
     "groundTop": 520, "groundBottom": 650, "horizonY": 370,
     "follow": { "lerp": 0.06, "leadPx": 120, "manualHoldMs": 5000, "dragThreshold": 12 },
     "parallax": { "far": 0.15, "mid": 0.45, "fog": 0.7 },
