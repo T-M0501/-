@@ -107,6 +107,8 @@ function slot(v: unknown, stages: readonly string[]): MachineState | null {
     pendingNotice: v.pendingNotice === true,
     gamesSinceBonus: int(v.gamesSinceBonus, 0),
     bonusGame,
+    // 古いセーブには無い。無ければ読み込んだあとに、そのモードの決まった回転数から数え直す
+    ...(typeof v.modeLeft === 'number' ? { modeLeft: int(v.modeLeft, 0) } : {}),
   };
 }
 

@@ -180,3 +180,25 @@ describe('めぐり釜の状態', () => {
     expect(ceilings / bonuses).toBeLessThan(0.05);
   });
 });
+
+describe('モードの持ち時間（modeGames）', () => {
+  it('高確は決まった回転数のあいだ続き、使い切ると通常へ戻る', () => {
+    // 小役もボーナスも引かない乱数（0.999…）で回す
+    const cfg: LotteryConfig = { ...lottery, notice: { ...lottery.notice, fakePreludeChance: { normal: 0, high: 0, super: 0 } } };
+    const m = make(cfg);
+    m.restore({ ...m.snapshot(), mode: 'high', modeLeft: undefined });
+    const games = cfg.modeGames!.high!.games;
+    const rng = fixed(0.99999);
+    for (let i = 0; i < games - 1; i++) {
+      spin(m, rng);
+      expect(m.mode).toBe('high');
+    }
+    spin(m, rng);
+    expect(m.mode).toBe('normal');
+  });
+  it('残り回転はセーブに入り、戻すと続きから数える', () => {
+    const m = make();
+    m.restore({ ...m.snapshot(), mode: 'super', modeLeft: 3 });
+    expect(m.snapshot().modeLeft).toBe(3);
+  });
+});

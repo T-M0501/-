@@ -49,6 +49,7 @@
       "super": {}
     },
     "modeDown": { "high": { "to": "normal", "chance": 0.04 }, "super": { "to": "high", "chance": 0.1 } },
+    "modeGames": { "high": { "to": "normal", "games": 32 }, "super": { "to": "high", "games": 12 } },
     "afterBonusMode": { "normal": 0.8, "high": 0.2 },
     "ceilingSpins": 700,
     "ceilingBonus": "big",
