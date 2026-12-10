@@ -388,6 +388,9 @@ export class PlayScene extends Phaser.Scene {
   private createMachineAndReels(): void {
     const m = layout.machine;
     const machine = this.add.image(m.x, m.y, 'machine').setOrigin(0.5, 0).setScale(m.scale);
+    // 画面を戦場に広く使うため、台はリールの枠と計器だけを見せる（レバーや台座は切る）
+    const [cx, cy, cw, ch] = m.crop;
+    machine.setCrop(cx, cy, cw, ch);
     const toX = (px: number) => m.x + (px - machine.width / 2) * m.scale;
     const toY = (py: number) => m.y + py * m.scale;
 
@@ -424,12 +427,6 @@ export class PlayScene extends Phaser.Scene {
       });
     });
 
-    // レバー（スロット台の左側）をタップしても回せる
-    const lever = this.add
-      .zone(toX(20), toY(260), 120 * m.scale, 400 * m.scale)
-      .setOrigin(0, 0)
-      .setInteractive();
-    lever.on('pointerdown', () => this.onSpinButton());
   }
 
   private createButtons(): void {
