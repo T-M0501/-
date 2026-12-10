@@ -31,10 +31,16 @@
     } },
   "upgradePanel": { "top": 240, "bottom": 704, "left": 16, "right": 1264, "columns": 2, "columnGap": 16, "titleHeight": 64, "rowHeight": 80, "iconSize": 56, "buyWidth": 180, "buyHeight": 68, "fontSize": 28 },
   "dialogue": { "left": 412, "top": 98, "width": 856, "height": 132 },
-  "retryButton": { "x": 790, "y": 676, "width": 230, "height": 64, "fontSize": 24 },
   "slotInfo": { "x": 196, "y": 123, "fontSize": 22 },
   "noticeLamp": { "x": 80, "y": 46, "radius": 26, "color": "0xff5a2a" },
   "cutin": { "y": 360, "width": 1280, "durationMs": 1300, "alpha": 0.85 },
+  "bonusFx": {
+    "jackpot": { "title": "大当たり", "sub": "九つ揃い", "color": "#ffd34d", "stroke": "#4a2200", "glow": "0xffc640", "rays": "0xffd860", "flash": [255, 240, 190],
+      "shake": [900, 0.012], "titleSize": 170, "subSize": 44, "holdMs": 1500, "coins": 70, "coinMs": 1800, "rayCount": 18, "rayAlpha": 0.28 },
+    "wild": { "title": "七揃い", "sub": "ランク上昇", "color": "#9fe8e0", "stroke": "#06302c", "glow": "0x60e0d0", "rays": "0x90fff0", "flash": [200, 255, 245],
+      "shake": [500, 0.008], "titleSize": 120, "subSize": 36, "holdMs": 1100, "coins": 25, "coinMs": 1000, "rayCount": 12, "rayAlpha": 0.18 },
+    "windowGlowAlpha": 0.2, "windowPulseMs": 520, "frameWidth": 6, "pad": 10, "depthOver": 9
+  },
   "field": {
     "viewLeft": 400, "viewTop": 0, "viewWidth": 880, "viewHeight": 720, "worldOriginY": 10000,
     "baseX": 270, "xScale": 1, "padRight": 160, "baseDamage": [0.66, 0.33], "baseWidth": 150, "baseLookOffset": 270,

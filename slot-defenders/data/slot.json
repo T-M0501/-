@@ -1,73 +1,119 @@
 {
+  "_note": "3×3の盤。lines の8本（横3・縦3・斜め2）のどれかに同じ図柄が3つ並ぶと、そのユニットが出る。wild（蒸気の7）は何にでもなる。9マス全部が同じなら大当たり。リールの帯の重なり（同じ図柄が3つ続く所）で、縦の線と大当たりが出る",
   "reels": [
-    ["gun", "gear", "propeller", "lightning", "gun", "hammer", "propeller", "seven", "gun", "junk", "propeller", "gear", "gun", "cannon", "propeller", "lightning", "gun", "valve", "propeller", "hammer", "cannon"],
-    ["gun", "lightning", "propeller", "gear", "gun", "hammer", "propeller", "cannon", "gun", "seven", "propeller", "lightning", "gun", "gear", "propeller", "cannon", "gun", "hammer", "propeller", "valve", "junk"],
-    ["gun", "hammer", "propeller", "cannon", "gun", "gear", "propeller", "lightning", "gun", "cannon", "propeller", "valve", "gun", "hammer", "propeller", "seven", "gun", "gear", "propeller", "lightning", "junk"]
+    ["gun", "gun", "gun", "seven", "hammer", "hammer", "hammer", "gear", "propeller", "propeller", "propeller", "lightning", "lightning", "lightning", "junk", "cannon", "cannon", "cannon", "hammer", "gun", "propeller", "gear"],
+    ["propeller", "propeller", "propeller", "gear", "lightning", "lightning", "lightning", "seven", "gun", "gun", "gun", "cannon", "cannon", "cannon", "junk", "hammer", "hammer", "hammer", "gear", "lightning", "cannon", "gun"],
+    ["lightning", "lightning", "lightning", "seven", "cannon", "cannon", "cannon", "gear", "gun", "gun", "gun", "hammer", "hammer", "hammer", "junk", "propeller", "propeller", "propeller", "propeller", "cannon", "gear", "hammer"]
   ],
-  "paylines": [[1, 1, 1], [0, 0, 0], [2, 2, 2], [0, 1, 2], [2, 1, 0]],
-  "deployRow": 1,
-  "maxSlip": 4,
-  "rareStops": {
-    "cherry_weak": { "type": "row", "reel": 0, "row": 2 },
-    "cherry_strong": { "type": "row", "reel": 0, "row": 1 },
-    "suika": { "type": "tenpai", "reels": [0, 1] },
-    "chance": { "type": "tenpai", "reels": [0, 1] },
-    "strong_bell": { "type": "tenpai", "reels": [0, 1] }
-  },
-  "coinPerGearOnDeployRow": 2,
-  "roles": [
-    { "id": "replay", "name": "再始動", "kind": "line", "symbol": "propeller", "coins": 0, "replay": true },
-    { "id": "bell", "name": "装填", "kind": "line", "symbol": "gun", "coins": 8 },
-    { "id": "cherry_weak", "name": "角歯車", "kind": "leftCorner", "symbol": "gear", "coins": 4, "rare": true },
-    { "id": "cherry_strong", "name": "中段歯車", "kind": "leftMiddle", "symbol": "gear", "coins": 4, "rare": true },
-    { "id": "suika", "name": "稲妻", "kind": "line", "symbol": "lightning", "coins": 15, "rare": true },
-    { "id": "chance", "name": "鉄槌目", "kind": "line", "symbol": "hammer", "coins": 6, "rare": true },
-    { "id": "strong_bell", "name": "砲撃", "kind": "line", "symbol": "cannon", "coins": 10, "rare": true },
-    { "id": "big", "name": "七の刻", "kind": "line", "symbol": "seven", "coins": 0, "bonus": "big" },
-    { "id": "reg", "name": "蒸気噴出", "kind": "line", "symbol": "valve", "coins": 0, "bonus": "reg" }
+  "lines": [
+    [[0, 0], [1, 0], [2, 0]],
+    [[0, 1], [1, 1], [2, 1]],
+    [[0, 2], [1, 2], [2, 2]],
+    [[0, 0], [0, 1], [0, 2]],
+    [[1, 0], [1, 1], [1, 2]],
+    [[2, 0], [2, 1], [2, 2]],
+    [[0, 0], [1, 1], [2, 2]],
+    [[0, 2], [1, 1], [2, 0]]
   ],
-  "lottery": {
-    "denominator": 65536,
-    "smallRoles": {
-      "normal": { "replay": 8978, "bell": 9362, "cherry_weak": 2341, "cherry_strong": 410, "suika": 1365, "chance": 728, "strong_bell": 1024 },
-      "bonusGame": { "replay": 8978, "bell": 49152, "cherry_weak": 1638, "suika": 819 }
-    },
-    "bonusChance": {
-      "normal": { "none": [0.0002, 0.0003], "cherry_weak": [0.012, 0.025], "cherry_strong": [0.2, 0.12], "suika": [0.01, 0.01], "chance": [0.05, 0.05], "strong_bell": [0.012, 0.012] },
-      "high": { "none": [0.0005, 0.0007], "cherry_weak": [0.07, 0.07], "cherry_strong": [0.35, 0.2], "suika": [0.1, 0.07], "chance": [0.2, 0.12], "strong_bell": [0.07, 0.07] },
-      "super": { "none": [0.004, 0.004], "cherry_weak": [0.35, 0.2], "cherry_strong": [0.75, 0.25], "suika": [0.45, 0.2], "chance": [0.55, 0.2], "strong_bell": [0.35, 0.15] }
-    },
-    "modeUp": {
-      "normal": {
-        "cherry_weak": { "high": 0.1, "super": 0.01 },
-        "cherry_strong": { "high": 0.4, "super": 0.3 },
-        "suika": { "high": 0.2, "super": 0.03 },
-        "chance": { "high": 0.4, "super": 0.1 },
-        "strong_bell": { "high": 0.15, "super": 0.02 }
-      },
-      "high": { "cherry_weak": { "super": 0.1 }, "cherry_strong": { "super": 0.6 }, "suika": { "super": 0.2 }, "chance": { "super": 0.3 }, "strong_bell": { "super": 0.05 } },
-      "super": {}
-    },
-    "modeDown": { "high": { "to": "normal", "chance": 0.04 }, "super": { "to": "high", "chance": 0.1 } },
-    "modeGames": { "high": { "to": "normal", "games": 32 }, "super": { "to": "high", "games": 12 } },
-    "afterBonusMode": { "normal": 0.8, "high": 0.2 },
-    "keepModeThroughBonus": true,
-    "ceilingSpins": 400,
-    "ceilingBonus": "big",
-    "notice": { "immediateChance": 0.4, "preludeSpins": [3, 10], "fakePreludeChance": { "normal": 0.06, "high": 0.15, "super": 0.25 } },
-    "stageWeights": { "normal": { "works": 85, "steam": 12, "furnace": 3 }, "high": { "works": 30, "steam": 60, "furnace": 10 }, "super": { "works": 10, "steam": 30, "furnace": 60 } }
+  "wild": "seven",
+  "coinPerGear": 2,
+  "wildLineCoins": 20,
+  "jackpotCoins": 150,
+  "timing": {
+    "autoSpinIntervalMs": 900,
+    "minGameIntervalMs": 1200,
+    "spinSpeedSymbolsPerSec": 12,
+    "fastForwardOverSymbols": 4,
+    "fastForwardMult": 4,
+    "firstAutoStopMs": 900,
+    "autoStopGapMs": 350,
+    "minTravelSymbols": 3,
+    "settleMs": 160,
+    "autoBattleDelayMs": 900
   },
-  "bonus": { "big": { "spins": 20, "coinMult": 2 }, "reg": { "spins": 8, "coinMult": 2 } },
-  "timing": { "autoSpinIntervalMs": 1800, "minGameIntervalMs": 3000, "replaySpinIntervalMs": 300, "spinSpeedSymbolsPerSec": 12, "fastForwardOverSymbols": 4, "fastForwardMult": 4, "firstAutoStopMs": 900, "autoStopGapMs": 350, "minTravelSymbols": 3, "settleMs": 160 },
-  "startCoins": 10,
-  "bets": [ { "id": "x1", "name": "等倍", "costMult": 1, "rareMult": 1 }, { "id": "x2", "name": "倍掛け", "costMult": 2, "rareMult": 1.5 } ],
-  "spinCost": { "base": 1, "perSpin": 0.15, "floorGrowth": 0.06, "freeReplay": true, "freeInBonus": true, "rescueWhenNoUnits": true, "rescueInPrep": true, "retryMs": 1500, "autoMaxShare": 0.25, "autoAlwaysPrice": 4 },
+  "startCoins": 80,
+  "spinCost": {
+    "_note": "1階層で回せる回数は battle.json の prep.spins（＋強化）。使わなかった回数は戦闘が始まると消える",
+    "base": 10,
+    "perSpin": 0.5,
+    "floorGrowth": 0.06,
+    "rescueWhenNoUnits": true
+  },
+  "stageCycle": ["works", "steam", "furnace", "prelude"],
+  "floorsPerStage": 5,
+  "bigBossStage": "big",
   "stages": {
-    "works": { "name": "煤の工房", "image": null, "tint": "0xffffff", "field": { "fog": 0.12, "fogColor": "0xd8d0c0", "glow": "0x000000", "glowAlpha": 0, "farImage": "bg/32_bg_field_far_works.webp" } },
-    "steam": { "name": "蒸気溜まり", "image": "bg/24_bg_stage_steam.webp", "tint": "0xc9dcff", "field": { "fog": 0.55, "fogColor": "0xe8f0ff", "glow": "0x9fc8ff", "glowAlpha": 0.08, "farImage": "bg/33_bg_field_far_steam.webp" } },
-    "furnace": { "name": "赤熱炉", "image": "bg/25_bg_stage_furnace.webp", "tint": "0xffa585", "field": { "fog": 0.15, "fogColor": "0xffb080", "glow": "0xff4a10", "glowAlpha": 0.22, "farImage": "bg/34_bg_field_far_furnace.webp" } },
-    "prelude": { "name": "刻鐘の路地", "image": "bg/26_bg_stage_prelude.webp", "tint": "0xa898e0", "field": { "fog": 0.4, "fogColor": "0xb8a8e8", "glow": "0x5a30b0", "glowAlpha": 0.2, "farImage": "bg/35_bg_field_far_prelude.webp" } },
-    "big": { "name": "七の刻", "image": "bg/27_bg_stage_big.webp", "tint": "0xffd88a", "field": { "fog": 0.2, "fogColor": "0xffe0a0", "glow": "0xffc030", "glowAlpha": 0.22, "farImage": "bg/36_bg_field_far_big.webp" } },
-    "reg": { "name": "蒸気噴出", "image": "bg/28_bg_stage_reg.webp", "tint": "0x9fe8e0", "field": { "fog": 0.6, "fogColor": "0xb0fff0", "glow": "0x30e0c0", "glowAlpha": 0.15, "farImage": "bg/37_bg_field_far_reg.webp" } }
+    "works": {
+      "name": "煤の工房",
+      "image": null,
+      "tint": "0xffffff",
+      "field": {
+        "fog": 0.12,
+        "fogColor": "0xd8d0c0",
+        "glow": "0x000000",
+        "glowAlpha": 0,
+        "farImage": "bg/32_bg_field_far_works.webp"
+      }
+    },
+    "steam": {
+      "name": "蒸気溜まり",
+      "image": "bg/24_bg_stage_steam.webp",
+      "tint": "0xc9dcff",
+      "field": {
+        "fog": 0.55,
+        "fogColor": "0xe8f0ff",
+        "glow": "0x9fc8ff",
+        "glowAlpha": 0.08,
+        "farImage": "bg/33_bg_field_far_steam.webp"
+      }
+    },
+    "furnace": {
+      "name": "赤熱炉",
+      "image": "bg/25_bg_stage_furnace.webp",
+      "tint": "0xffa585",
+      "field": {
+        "fog": 0.15,
+        "fogColor": "0xffb080",
+        "glow": "0xff4a10",
+        "glowAlpha": 0.22,
+        "farImage": "bg/34_bg_field_far_furnace.webp"
+      }
+    },
+    "prelude": {
+      "name": "刻鐘の路地",
+      "image": "bg/26_bg_stage_prelude.webp",
+      "tint": "0xa898e0",
+      "field": {
+        "fog": 0.4,
+        "fogColor": "0xb8a8e8",
+        "glow": "0x5a30b0",
+        "glowAlpha": 0.2,
+        "farImage": "bg/35_bg_field_far_prelude.webp"
+      }
+    },
+    "big": {
+      "name": "七の刻",
+      "image": "bg/27_bg_stage_big.webp",
+      "tint": "0xffd88a",
+      "field": {
+        "fog": 0.2,
+        "fogColor": "0xffe0a0",
+        "glow": "0xffc030",
+        "glowAlpha": 0.22,
+        "farImage": "bg/36_bg_field_far_big.webp"
+      }
+    },
+    "reg": {
+      "name": "蒸気噴出",
+      "image": "bg/28_bg_stage_reg.webp",
+      "tint": "0x9fe8e0",
+      "field": {
+        "fog": 0.6,
+        "fogColor": "0xb0fff0",
+        "glow": "0x30e0c0",
+        "glowAlpha": 0.15,
+        "farImage": "bg/37_bg_field_far_reg.webp"
+      }
+    }
   }
 }

@@ -194,7 +194,7 @@ export class MenuOverlay {
     c.add(this.scene.add.text(left, top, this.o.help.howTo.slice(0, half).join('\n'), style));
     c.add(this.scene.add.text(W / 2 + 12, top, this.o.help.howTo.slice(half).join('\n'), style));
     const by = H / 2 + L.panel.height / 2 - 50;
-    this.row(c, W / 2 + L.panel.width / 2 - 340, by, '役の一覧', () => this.show('roles'), 200);
+    this.row(c, W / 2 + L.panel.width / 2 - 340, by, '図柄の一覧', () => this.show('roles'), 200);
     this.row(c, W / 2 + L.panel.width / 2 - 120, by, '戻る', () => this.show('main'), 180);
     return c;
   }

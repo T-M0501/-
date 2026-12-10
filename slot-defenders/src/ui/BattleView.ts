@@ -173,6 +173,11 @@ export class BattleView {
           }
           break;
         }
+        case 'absorb': {
+          const sp = this.sprites.get(e.id);
+          if (sp) this.popText(sp.img.x, sp.img.y - sp.height - 20, '吸収！', '#9fe8ff', 28);
+          break;
+        }
         case 'death': {
           const p = this.at(e.x, e.y);
           const s = this.sprites.get(e.id);

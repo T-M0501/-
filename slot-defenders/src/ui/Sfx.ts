@@ -17,17 +17,48 @@ interface Recipe {
   then?: string;
 }
 
+/** BGMの1曲。1段＝8分音符、1小節＝8段。数字は root からの半音、null は休み */
 interface BgmPattern {
-  bass: number[];
-  arp: number[];
-  arpGain: number;
-  bassGain: number;
-  tick: number;
   tempoMult?: number;
+  /** 1小節ずつの和音（パッドと分散和音に使う） */
+  chords: number[][];
+  bass: (number | null)[];
+  bassGain: number;
+  bassWave: OscillatorType;
+  /** 分散和音：和音の何番目の音を鳴らすか（3つより大きい番号は1オクターブ上） */
+  arpShape: number[];
+  arpOct: number;
+  arpGain: number;
+  arpWave: OscillatorType;
+  padGain: number;
+  padOct: number;
+  lead: (number | null)[];
+  leadGain: number;
+  leadWave: OscillatorType;
+  /** ドラム（1小節ぶん）：x=打つ、o=長く、-=休み */
+  kick: string;
+  snare: string;
+  hat: string;
+  drumMult: number;
+  /** 何段ごとにシンバルを鳴らすか */
+  crashEvery?: number;
 }
 
+type DrumKind = 'kick' | 'snare' | 'hat' | 'crash';
+
+interface Jingle {
+  tempo: number;
+  root: number;
+  voices: { wave: OscillatorType; gain: number; filter: number; notes: [number | null, number][] }[];
+  drums: [number, DrumKind][];
+}
+
+/** prep：準備（回す）／ battle：戦闘 ／ boss：ボスの階層の戦闘 */
+export type BgmMode = 'prep' | 'battle' | 'boss';
+
 const recipes = audioData.sfx as Record<string, Recipe>;
-const bgmCfg = audioData.bgm as { tempo: number; root: number; normal: BgmPattern; bonus: BgmPattern };
+const bgmCfg = audioData.bgm as unknown as { tempo: number; root: number; drum: Record<DrumKind, number> } & Record<BgmMode, BgmPattern>;
+const jingles = audioData.jingles as unknown as Record<string, Jingle>;
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -37,7 +68,9 @@ class Sfx {
   private readonly mixer = new Mixer(audioData.mixer as MixerConfig);
   private vol = { sfx: audioData.defaults.sfx, bgm: audioData.defaults.bgm };
   private bgmOn = false;
-  private bgmMode: 'normal' | 'bonus' = 'normal';
+  private bgmMode: BgmMode = 'prep';
+  /** ジングルが鳴り終わるまでBGMを止める（AudioContext の時刻） */
+  private holdUntil = 0;
   private nextNote = 0;
   private step = 0;
   private timer: number | null = null;
@@ -169,7 +202,7 @@ class Sfx {
     if (level < 1) g.setTargetAtTime(this.vol.bgm, this.ctx.currentTime + (audioData.mixer.duckMs / 1000), 0.3);
   }
 
-  // ---------- 仮のBGM（低音・分散和音・時計の音）。TODO(仕様未定)：素材の曲に差し替える ----------
+  // ---------- 仮のBGM（ドラム・低音・和音・分散和音・メロディ）。TODO(仕様未定)：素材の曲に差し替える ----------
 
   startBgm(): void {
     this.bgmOn = true;
@@ -182,8 +215,33 @@ class Sfx {
     this.timer = null;
   }
 
-  setBgmMode(mode: 'normal' | 'bonus'): void {
+  /** 曲を変える。変えたときは頭から鳴らす */
+  setBgmMode(mode: BgmMode): void {
+    if (mode === this.bgmMode) return;
     this.bgmMode = mode;
+    this.step = 0;
+  }
+
+  /** 大当たりなどの曲。鳴っている間はBGMを止め、終わったら頭から続ける */
+  playJingle(id: string): void {
+    const j = jingles[id];
+    const ctx = this.ctx;
+    if (!j || !ctx || !this.sfxGain || this.vol.sfx <= 0 || ctx.state !== 'running') return;
+    const beat = 60 / j.tempo;
+    const t0 = ctx.currentTime + 0.05;
+    let end = t0;
+    for (const v of j.voices) {
+      let t = t0;
+      for (const [semi, beats] of v.notes) {
+        const dur = beats * beat;
+        if (semi !== null) this.tone(this.sfxGain, v.wave, j.root * Math.pow(2, semi / 12), t, dur * 0.95, v.gain, v.filter, 0.01);
+        t += dur;
+      }
+      end = Math.max(end, t);
+    }
+    for (const [b, kind] of j.drums) this.drum(this.sfxGain, kind, t0 + b * beat, 1);
+    this.holdUntil = end + 0.1;
+    this.step = 0;
   }
 
   private startScheduler(): void {
@@ -199,48 +257,104 @@ class Sfx {
     const stepDur = 60 / (bgmCfg.tempo * (p.tempoMult ?? 1)) / 2;
     // 止まっていた間の音をまとめて鳴らさない（裏から戻ったとき・音が有効になったとき）
     if (this.nextNote < ctx.currentTime) this.nextNote = ctx.currentTime + 0.05;
+    if (this.nextNote < this.holdUntil) {
+      this.nextNote = this.holdUntil;
+      this.step = 0;
+    }
+    const out = this.bgmGain;
+    const root = bgmCfg.root;
+    const hz = (semi: number) => root * Math.pow(2, semi / 12);
     while (this.nextNote < ctx.currentTime + 0.3) {
-      const i = this.step % 16;
+      const i = this.step;
       const at = this.nextNote;
-      if (i % 2 === 0) this.bgmTone('triangle', bgmCfg.root * Math.pow(2, p.bass[(i / 2) % p.bass.length] / 12), at, stepDur * 1.8, p.bassGain);
-      this.bgmTone('square', bgmCfg.root * Math.pow(2, p.arp[i % p.arp.length] / 12), at, stepDur * 0.8, p.arpGain);
-      if (i % 4 === 0) this.bgmTick(at, p.tick);
+      const inBar = i % 8;
+      const chord = p.chords[Math.floor(i / 8) % p.chords.length];
+      // 和音（小節の頭で、ゆっくり立ち上がって1小節のばす）
+      if (inBar === 0 && p.padGain > 0) {
+        for (const c of chord) for (const det of [-6, 6]) this.tone(out, 'sawtooth', hz(c + p.padOct) * Math.pow(2, det / 1200), at, stepDur * 8, p.padGain, 900, stepDur * 2);
+      }
+      const bass = p.bass[i % p.bass.length];
+      if (bass !== null) this.tone(out, p.bassWave, hz(bass), at, stepDur * 0.95, p.bassGain, 700, 0.01);
+      const k = p.arpShape[i % p.arpShape.length];
+      const arp = chord[k % chord.length] + 12 * Math.floor(k / chord.length) + p.arpOct;
+      this.tone(out, p.arpWave, hz(arp), at, stepDur * 0.7, p.arpGain, 1800, 0.005);
+      const lead = p.lead[i % p.lead.length];
+      if (lead !== null) {
+        // 次の音までのばす（最大4段）
+        let hold = 1;
+        while (hold < 4 && p.lead[(i + hold) % p.lead.length] === null) hold++;
+        this.tone(out, p.leadWave, hz(lead), at, stepDur * (hold - 0.1), p.leadGain, 2400, 0.02);
+      }
+      const m = p.drumMult;
+      if (p.kick[inBar] === 'x') this.drum(out, 'kick', at, m);
+      if (p.snare[inBar] === 'x') this.drum(out, 'snare', at, m);
+      if (p.hat[inBar] !== '-') this.drum(out, 'hat', at, m, p.hat[inBar] === 'o');
+      if (p.crashEvery && i % p.crashEvery === 0) this.drum(out, 'crash', at, m);
       this.nextNote += stepDur;
       this.step++;
     }
   }
 
-  private bgmTone(type: OscillatorType, freq: number, at: number, dur: number, gain: number): void {
+  private tone(out: AudioNode, type: OscillatorType, freq: number, at: number, dur: number, gain: number, filter: number, attack: number): void {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1400;
+    lp.frequency.value = filter;
     o.type = type;
     o.frequency.value = freq;
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(gain, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(gain, at + Math.min(attack, dur * 0.5));
+    g.gain.setValueAtTime(gain, at + Math.max(attack, dur * 0.6));
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    o.connect(lp).connect(g).connect(this.bgmGain!);
+    o.connect(lp).connect(g).connect(out);
     o.start(at);
     o.stop(at + dur + 0.05);
   }
 
-  /** 時計のカチッという音 */
-  private bgmTick(at: number, gain: number): void {
+  /** ドラム：キックは下がる正弦波、スネア・ハイハット・シンバルは雑音を削って作る */
+  private drum(out: AudioNode, kind: DrumKind, at: number, mult: number, open = false): void {
     const ctx = this.ctx!;
+    const gain = bgmCfg.drum[kind] * mult;
+    if (gain <= 0) return;
+    const g = ctx.createGain();
+    g.connect(out);
+    if (kind === 'kick') {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(150, at);
+      o.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+      g.gain.setValueAtTime(gain, at);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+      o.connect(g);
+      o.start(at);
+      o.stop(at + 0.3);
+      return;
+    }
     const n = ctx.createBufferSource();
     n.buffer = this.noiseBuf;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 5000;
-    const g = ctx.createGain();
+    const f = ctx.createBiquadFilter();
+    const len = kind === 'snare' ? 0.14 : kind === 'crash' ? 1.2 : open ? 0.12 : 0.03;
+    f.type = kind === 'snare' ? 'bandpass' : 'highpass';
+    f.frequency.value = kind === 'snare' ? 1800 : kind === 'crash' ? 4000 : 7000;
     g.gain.setValueAtTime(gain, at);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.03);
-    n.connect(hp).connect(g).connect(this.bgmGain!);
-    n.start(at);
-    n.stop(at + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    n.connect(f).connect(g);
+    // 乱数の雑音の頭を毎回ずらして、同じ音に聞こえないようにする
+    n.start(at, Math.random() * 0.5);
+    n.stop(at + len + 0.05);
+    if (kind === 'snare') {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(190, at);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(gain * 0.8, at);
+      og.gain.exponentialRampToValueAtTime(0.0001, at + 0.08);
+      o.connect(og).connect(out);
+      o.start(at);
+      o.stop(at + 0.1);
+    }
   }
 }
 

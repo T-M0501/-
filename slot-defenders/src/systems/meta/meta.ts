@@ -3,7 +3,7 @@
 
 import { buy, levelOf, type Modifiers, type Priced, type UpgradeLevels } from '../upgrade/upgrades';
 
-export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'ceiling' | 'idleHours' | 'maxRank';
+export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'spins' | 'idleHours' | 'maxRank';
 /** ドロスの台詞の分けかた */
 export type MetaCategory = 'unit' | 'count' | 'loop' | 'slot' | 'idle';
 
@@ -17,7 +17,7 @@ export interface MetaUpgradeDef extends Priced {
    * baseHp: 拠点の最大体力の増加
    * carryRate: 転生で残る金貨の割合の増加（0.05 = +5%）
    * startFloor: 開始階層を何階層ぶん進めるか
-   * ceiling: 天井（安全弁）までの回転数を何回転へらすか
+   * spins: 1階層で回せる回数を何回ふやすか
    * idleHours: 放置の上限を何時間のばすか
    * maxRank: 出せるユニットの最高ランクを、いくつ上げるか（★3 特注型、★4 試作型の開放）
    */
@@ -30,8 +30,6 @@ export interface MetaConfig {
   carry: { baseRate: number; maxRate: number };
   /** 自分で転生できる到達階層 */
   manualMinFloor: number;
-  /** 天井をこれより短くしない */
-  minCeilingSpins: number;
   /** この階層以下で負けたら「早い」 */
   earlyLossFloor: number;
   /** 同じ階層で何回続けて負けたら声をかけるか */
@@ -81,7 +79,7 @@ export interface MetaModifiers {
   baseHpBonus: number;
   carryRate: number;
   startFloorBonus: number;
-  ceilingReduce: number;
+  spinsBonus: number;
   idleHoursBonus: number;
   maxRankBonus: number;
 }
@@ -115,7 +113,7 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
     baseHpBonus: 0,
     carryRate: cfg.carry.baseRate,
     startFloorBonus: 0,
-    ceilingReduce: 0,
+    spinsBonus: 0,
     idleHoursBonus: 0,
     maxRankBonus: 0,
   };
@@ -137,8 +135,8 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
       case 'startFloor':
         m.startFloorBonus += v;
         break;
-      case 'ceiling':
-        m.ceilingReduce += v;
+      case 'spins':
+        m.spinsBonus += v;
         break;
       case 'idleHours':
         m.idleHoursBonus += v;
@@ -164,11 +162,6 @@ export function combineModifiers(run: Modifiers, meta: MetaModifiers, unitIds: r
     rankChance: run.rankChance,
     prepSpinsBonus: run.prepSpinsBonus,
   };
-}
-
-/** 天井（安全弁）までの回転数 */
-export function ceilingFor(cfg: MetaConfig, baseSpins: number, meta: MetaModifiers): number {
-  return Math.max(cfg.minCeilingSpins, baseSpins - meta.ceilingReduce);
 }
 
 /** 朝に持ち越す金貨 */
@@ -287,8 +280,8 @@ export function describeMeta(def: MetaUpgradeDef, level: number): string {
       return `朝に残る金貨 +${Math.round(v * 100)}%`;
     case 'startFloor':
       return `開始階層 +${v}（最高階層まで）`;
-    case 'ceiling':
-      return `天井まで -${v} 回転`;
+    case 'spins':
+      return `1階層で回せる回数 +${v}`;
     case 'idleHours':
       return `放置の上限 +${v} 時間`;
     case 'maxRank':

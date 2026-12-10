@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/systems/rng';
 import {
-  detectRoles,
+  detectLines,
   evaluate,
   gridFromStops,
+  matchOf,
   randomStops,
   stopFromPosition,
   targetPosition,
@@ -17,27 +18,7 @@ import unitData from '../data/units.json';
 
 const symbols = symbolData.symbols as SymbolDef[];
 const config = slotData as unknown as SlotConfig;
-
-const testConfig: SlotConfig = {
-  reels: [[], [], []],
-  paylines: [
-    [1, 1, 1],
-    [0, 0, 0],
-    [2, 2, 2],
-    [0, 1, 2],
-    [2, 1, 0],
-  ],
-  deployRow: 1,
-  maxSlip: 4,
-  coinPerGearOnDeployRow: 2,
-  roles: [
-    { id: 'bell', name: '装填', kind: 'line', symbol: 'gun', coins: 5 },
-    { id: 'replay', name: '再始動', kind: 'line', symbol: 'propeller', coins: 0, replay: true },
-    { id: 'cherry_weak', name: '角歯車', kind: 'leftCorner', symbol: 'gear', coins: 4, rare: true },
-    { id: 'cherry_strong', name: '中段歯車', kind: 'leftMiddle', symbol: 'gear', coins: 4, rare: true },
-    { id: 'big', name: '七の刻', kind: 'line', symbol: 'seven', coins: 0, bonus: 'big' },
-  ],
-};
+const testConfig: SlotConfig = { ...config, coinPerGear: 2, wildLineCoins: 20, jackpotCoins: 150 };
 
 // grid[リール][行]
 const grid = (cols: string[][]) => cols;
@@ -51,11 +32,15 @@ describe('データの整合性', () => {
     const units = new Set(unitData.units.map((u) => u.id));
     for (const s of symbols) if (s.role === 'unit') expect(units.has(s.unit!)).toBe(true);
   });
-  it('当たりの線はリールの数と行の範囲に収まる', () => {
-    for (const line of config.paylines) {
-      expect(line).toHaveLength(config.reels.length);
-      for (const row of line) expect(row >= 0 && row < 3).toBe(true);
+  it('当たりの線は8本（横3・縦3・斜め2）で、盤の範囲に収まる', () => {
+    expect(config.lines).toHaveLength(8);
+    for (const line of config.lines) {
+      expect(line).toHaveLength(3);
+      for (const [reel, row] of line) expect(reel >= 0 && reel < config.reels.length && row >= 0 && row < 3).toBe(true);
     }
+  });
+  it('7（wild）の図柄がある', () => {
+    expect(symbols.find((x) => x.id === config.wild)?.role).toBe('wild');
   });
 });
 
@@ -87,93 +72,81 @@ describe('リールの位置', () => {
 });
 
 describe('出目の判定', () => {
-  it('中段の図柄の数だけ、ユニットが出撃する（同じ図柄はまとめて強化）', () => {
+  it('7は何にでもなる。2種類が混ざれば揃わない。7だけなら7', () => {
+    expect(matchOf(['gun', 'seven', 'gun'], 'seven')).toBe('gun');
+    expect(matchOf(['gun', 'seven', 'hammer'], 'seven')).toBeNull();
+    expect(matchOf(['seven', 'seven', 'seven'], 'seven')).toBe('seven');
+  });
+
+  it('横・縦・斜めの線で揃いを判定する', () => {
+    const g = grid([
+      ['gun', 'gun', 'gun'],
+      ['junk', 'gun', 'gear'],
+      ['hammer', 'cannon', 'gun'],
+    ]);
+    // 左の縦、左上から右下の斜め
+    expect(detectLines(g, config).map((w) => w.line).sort()).toEqual([3, 6]);
+  });
+
+  it('同じユニットの線はまとめて1体（本数を数える）。歯車は金貨、ガラクタは数える', () => {
     const r = evaluate(
       grid([
-        ['junk', 'gun', 'junk'],
-        ['gear', 'gun', 'junk'],
+        ['gun', 'gun', 'gun'],
+        ['junk', 'gun', 'gear'],
+        ['hammer', 'cannon', 'gun'],
+      ]),
+      testConfig,
+      symbols,
+    );
+    expect(r.summons).toEqual([{ unit: 'infantry', lines: 2 }]);
+    expect(r.junk).toBe(1);
+    expect(r.gears).toBe(1);
+    expect(r.coins).toBe(2);
+    expect(r.jackpot).toBeNull();
+  });
+
+  it('7を含む線は、その図柄の線になる。7だけの線は金貨', () => {
+    const r = evaluate(
+      grid([
+        ['seven', 'hammer', 'gun'],
+        ['seven', 'hammer', 'gear'],
         ['seven', 'hammer', 'gun'],
       ]),
       testConfig,
       symbols,
     );
-    expect(r.spawns).toEqual(
-      expect.arrayContaining([
-        { unit: 'infantry', tier: 2 },
-        { unit: 'heavy_mech', tier: 1 },
-      ]),
-    );
-    expect(r.spawns).toHaveLength(2);
-    expect(r.lineWins).toEqual([]);
-    expect(r.coins).toBe(0);
+    expect(r.wildLines).toBe(1);
+    expect(r.summons).toEqual([{ unit: 'heavy_mech', lines: 1 }]);
+    expect(r.coins).toBe(20 + 2);
   });
 
-  it('3つ揃いは精鋭（tier 3）で出撃し、役の配当も入る', () => {
+  it('9マス全部が同じ図柄（7を含む）なら大当たり', () => {
     const r = evaluate(
       grid([
-        ['junk', 'gun', 'junk'],
-        ['gear', 'gun', 'junk'],
-        ['seven', 'gun', 'cannon'],
+        ['cannon', 'cannon', 'seven'],
+        ['cannon', 'cannon', 'cannon'],
+        ['seven', 'cannon', 'cannon'],
       ]),
       testConfig,
       symbols,
     );
-    expect(r.spawns).toEqual([{ unit: 'infantry', tier: 3 }]);
-    expect(r.lineWins).toEqual([{ line: 0, role: 'bell', symbol: 'gun', coins: 5 }]);
-    expect(r.coins).toBe(5);
+    expect(r.jackpot).toBe('cannon');
+    expect(r.summons).toEqual([{ unit: 'spider_tank', lines: 8 }]);
+    expect(r.coins).toBe(150);
   });
 
-  it('斜めの線でも揃いを判定し、再始動はリプレイになる', () => {
-    const r = evaluate(
-      grid([
-        ['propeller', 'gun', 'junk'],
-        ['junk', 'propeller', 'gun'],
-        ['gun', 'junk', 'propeller'],
-      ]),
-      testConfig,
-      symbols,
-    );
-    expect(r.lineWins).toEqual([{ line: 3, role: 'replay', symbol: 'propeller', coins: 0 }]);
-    expect(r.replay).toBe(true);
-  });
-
-  it('左リールの歯車：上段・下段は角歯車、中段は中段歯車', () => {
-    const corner = detectRoles(grid([['gear', 'gun', 'junk'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
-    expect(corner.map((w) => w.role)).toEqual(['cherry_weak']);
-    const bottom = detectRoles(grid([['junk', 'gun', 'gear'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
-    expect(bottom.map((w) => w.role)).toEqual(['cherry_weak']);
-    const middle = detectRoles(grid([['junk', 'gear', 'gun'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
-    expect(middle.map((w) => w.role)).toEqual(['cherry_strong']);
-    // 左以外のリールの歯車は役にならない（中段ならコインだけ）
-    const other = evaluate(grid([['junk', 'gun', 'junk'], ['gear', 'gear', 'gear'], ['junk', 'junk', 'junk']]), testConfig, symbols);
-    expect(other.lineWins).toEqual([]);
-    expect(other.coins).toBe(2);
-  });
-
-  it('中段のガラクタを数える', () => {
-    const r = evaluate(
-      grid([
-        ['gun', 'junk', 'gun'],
-        ['gun', 'junk', 'gear'],
-        ['gear', 'gun', 'gun'],
-      ]),
-      testConfig,
-      symbols,
-    );
-    expect(r.junk).toBe(2);
-    expect(r.spawns).toEqual([{ unit: 'infantry', tier: 1 }]);
-  });
-
-  it('7が揃うとBIG', () => {
-    const r = evaluate(
-      grid([
-        ['seven', 'gun', 'junk'],
-        ['seven', 'gear', 'junk'],
-        ['seven', 'hammer', 'gun'],
-      ]),
-      testConfig,
-      symbols,
-    );
-    expect(r.bonus).toBe('big');
+  it('本物の帯で：ユニットが出る回は半分より多く、大当たりはめったに無い', () => {
+    const rng = createRng(3);
+    let hit = 0;
+    let jackpot = 0;
+    const n = 20000;
+    for (let i = 0; i < n; i++) {
+      const r = evaluate(gridFromStops(config.reels, randomStops(config.reels, rng)), config, symbols);
+      if (r.summons.length > 0) hit++;
+      if (r.jackpot) jackpot++;
+    }
+    expect(hit / n).toBeGreaterThan(0.5);
+    expect(hit / n).toBeLessThan(0.9);
+    expect(jackpot / n).toBeLessThan(1 / 300);
   });
 });

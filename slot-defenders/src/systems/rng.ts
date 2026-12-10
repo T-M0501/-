@@ -35,3 +35,15 @@ export function createRng(seed: number): Rng {
     getState: () => s,
   };
 }
+
+/** 重みつきで1つ選ぶ（重みが0以下のものは選ばない） */
+export function weightedPick(rng: Rng, weights: Record<string, number>): string {
+  const entries = Object.entries(weights).filter(([, w]) => w > 0);
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let x = rng.next() * total;
+  for (const [k, w] of entries) {
+    x -= w;
+    if (x < 0) return k;
+  }
+  return entries[entries.length - 1][0];
+}

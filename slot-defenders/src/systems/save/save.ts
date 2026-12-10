@@ -2,16 +2,15 @@
 // 保存の仕方（どこに置くか）は src/save/ にある。
 
 import { newMetaState, type MetaState } from '../meta/meta';
-import { MODES, type MachineState } from '../slot/machine';
-import type { BonusType } from '../slot/slot';
 import type { UpgradeLevels } from '../upgrade/upgrades';
 
 /**
  * 版の履歴
  * 1: S7 の最初の形
  * 2: 周の途中にスロットの内部状態（slot）、周の外に設定（settings）を追加
+ * 3: スロットの内部状態をやめ、階層をまたいで残るユニット（allies）を追加（版1・2も読める。slot は捨てる）
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** 転生しても消えない設定（音量は 0〜1） */
 export interface Settings {
@@ -22,8 +21,10 @@ export interface Settings {
 /** 読み込むときに使う、データ側の決まり */
 export interface ParseOptions {
   defaultSettings: Settings;
-  /** あり得るステージのID（知らないステージなら、スロットの状態は捨てる） */
-  stages: readonly string[];
+  /** あり得るユニットのID（知らないユニットは捨てる） */
+  units: readonly string[];
+  /** ランクの上限 */
+  maxTier: number;
 }
 
 /** 周の途中の状態（階層の途中の戦場は保存せず、階層の始めからやり直す） */
@@ -36,8 +37,15 @@ export interface RunSave {
   runStartFloor: number;
   midKills: number;
   bigKills: number;
-  /** スロットの内部状態（無ければ初期状態から） */
-  slot: MachineState | null;
+  /** 階層をまたいで残るユニット */
+  allies: SavedAlly[];
+}
+
+/** 残るユニット：種類・ランク・吸収で強くなった倍率 */
+export interface SavedAlly {
+  kind: string;
+  tier: number;
+  boost: number;
 }
 
 export interface SaveData {
@@ -84,32 +92,14 @@ function meta(v: unknown): MetaState {
   };
 }
 
-const BONUS: readonly BonusType[] = ['big', 'reg'];
-const bonusType = (v: unknown): BonusType | null => (BONUS.includes(v as BonusType) ? (v as BonusType) : null);
-
-function slot(v: unknown, stages: readonly string[]): MachineState | null {
-  if (!isObj(v)) return null;
-  const mode = MODES.find((m) => m === v.mode);
-  if (!mode || typeof v.stage !== 'string' || !stages.includes(v.stage)) return null;
-  let bonusGame: MachineState['bonusGame'] = null;
-  if (isObj(v.bonusGame)) {
-    const type = bonusType(v.bonusGame.type);
-    const left = int(v.bonusGame.spinsLeft, 0);
-    if (type && left > 0) bonusGame = { type, spinsLeft: left };
+function allies(v: unknown, opt: ParseOptions): SavedAlly[] {
+  if (!Array.isArray(v)) return [];
+  const out: SavedAlly[] = [];
+  for (const a of v) {
+    if (!isObj(a) || typeof a.kind !== 'string' || !opt.units.includes(a.kind)) continue;
+    out.push({ kind: a.kind, tier: Math.min(opt.maxTier, int(a.tier, 1, 1)), boost: Math.max(1, num(a.boost, 1)) });
   }
-  return {
-    mode,
-    stage: v.stage,
-    carried: bonusType(v.carried),
-    noticed: v.noticed === true,
-    preludeLeft: int(v.preludeLeft, 0),
-    preludeReal: v.preludeReal === true,
-    pendingNotice: v.pendingNotice === true,
-    gamesSinceBonus: int(v.gamesSinceBonus, 0),
-    bonusGame,
-    // 古いセーブには無い。無ければ読み込んだあとに、そのモードの決まった回転数から数え直す
-    ...(typeof v.modeLeft === 'number' ? { modeLeft: int(v.modeLeft, 0) } : {}),
-  };
+  return out;
 }
 
 const vol = (v: unknown, def: number): number => Math.min(1, Math.max(0, num(v, def)));
@@ -119,7 +109,7 @@ function settings(v: unknown, def: Settings): Settings {
   return { sfx: vol(v.sfx, def.sfx), bgm: vol(v.bgm, def.bgm) };
 }
 
-function run(v: unknown, stages: readonly string[]): RunSave | null {
+function run(v: unknown, opt: ParseOptions): RunSave | null {
   if (!isObj(v)) return null;
   const floor = int(v.floor, 1, 1);
   return {
@@ -131,7 +121,7 @@ function run(v: unknown, stages: readonly string[]): RunSave | null {
     runStartFloor: int(v.runStartFloor, 1, 1),
     midKills: int(v.midKills, 0),
     bigKills: int(v.bigKills, 0),
-    slot: slot(v.slot, stages),
+    allies: allies(v.allies, opt),
   };
 }
 
@@ -142,15 +132,15 @@ function run(v: unknown, stages: readonly string[]): RunSave | null {
 export function parseSave(raw: unknown, opt: ParseOptions): SaveData | null {
   if (!isObj(raw)) return null;
   const version = num(raw.version, 0);
-  // 版1は、足りない項目（slot、settings）を初期値で埋めて読む
-  if (version !== 1 && version !== SAVE_VERSION) return null;
+  // 古い版は、足りない項目（settings、allies）を初期値で埋めて読む。版2のスロットの状態は捨てる
+  if (version !== 1 && version !== 2 && version !== SAVE_VERSION) return null;
   return {
     version: SAVE_VERSION,
     savedAt: num(raw.savedAt, 0),
     meta: meta(raw.meta),
     seen: Array.isArray(raw.seen) ? raw.seen.filter((x): x is string => typeof x === 'string') : [],
     carry: int(raw.carry, 0),
-    run: run(raw.run, opt.stages),
+    run: run(raw.run, opt),
     settings: settings(raw.settings, opt.defaultSettings),
   };
 }

@@ -6,6 +6,7 @@ import {
   floorScale,
   pickEnemy,
   type BattleConfig,
+  type BossConfig,
   type BattleEvent,
   type EnemyDef,
   type UnitDef,
@@ -13,6 +14,7 @@ import {
 import battleData from '../data/battle.json';
 import enemyData from '../data/enemies.json';
 import unitData from '../data/units.json';
+import bossData from '../data/bosses.json';
 import symbolData from '../data/symbols.json';
 
 const cfg = battleData as BattleConfig;
@@ -136,33 +138,56 @@ describe('毎階層の準備', () => {
     expect(b.usePrepSpin()).toBe(2);
     expect(b.usePrepSpin()).toBe(1);
     expect(b.usePrepSpin()).toBe(0);
+    // 使い切っても、出撃するまでは準備のまま
+    expect(b.inPrep).toBe(true);
+    expect(b.startBattle()).toBe(true);
     expect(b.inPrep).toBe(false);
     run(b, cfg.floor.startDelayMs + 3000);
     expect(b.fighters.some((f) => f.side === 'enemy')).toBe(true);
   });
-  it('次の階層の始めに兵は引き上げられる（防壁は残る）', () => {
+  it('残りの回数があっても、出撃すれば戦闘が始まる（残りは消える）', () => {
+    const b = new Battle(cfg, units, enemies, createRng(8), 1);
+    b.enablePrep(6);
+    b.usePrepSpin();
+    expect(b.startBattle()).toBe(true);
+    expect(b.prepLeft).toBe(0);
+    expect(b.startBattle()).toBe(false);
+  });
+  it('次の階層へユニットは持ち越し、傷は治る（防壁も残る）', () => {
     const b = new Battle(cfg, units, enemies, createRng(4), 1);
     b.enablePrep(1);
-    b.deploy('spider_tank', 3);
+    const r = b.deploy('spider_tank', 3);
     b.addJunk(cfg.junkWall.junkPerWall);
+    if (r.kind === 'spawned') r.fighter.hp = 1;
     b.startFloor(2);
     expect(b.inPrep).toBe(true);
-    expect(b.allyCount).toBe(0);
+    expect(b.allyCount).toBe(1);
+    const f = b.fighters.find((x) => x.side === 'ally' && !x.wall)!;
+    expect(f.hp).toBe(f.maxHp);
     expect(b.wall).not.toBeNull();
   });
-  it('準備中は prepChance、戦闘中は battleChance の確率で兵が出る', () => {
-    const d = cfg.deploy!;
-    const count = (prep: boolean) => {
-      let n = 0;
-      for (let seed = 0; seed < 400; seed++) {
-        const b = new Battle(cfg, units, enemies, createRng(seed), 1);
-        if (prep) b.enablePrep(3);
-        if (b.deploy('infantry', 1).kind === 'spawned') n++;
-      }
-      return n / 400;
-    };
-    expect(count(true)).toBeCloseTo(d.prepChance, 1);
-    expect(count(false)).toBeCloseTo(d.battleChance, 1);
+  it('残ったユニットは書き出して戻せる（吸収の倍率も）', () => {
+    const b = new Battle(cfg, units, enemies, createRng(4), 1);
+    b.enablePrep(3);
+    for (let i = 0; i < b.maxUnits; i++) b.deploy('drone', 1);
+    b.deploy('tesla', 1);
+    const saved = b.exportAllies();
+    expect(saved.some((a) => a.boost > 1)).toBe(true);
+    const c = new Battle(cfg, units, enemies, createRng(5), 1);
+    c.restoreAllies(saved);
+    expect(c.exportAllies()).toEqual(saved);
+  });
+  it('ボスの階層の準備中に止めた列は、ボスが出たときに効く', () => {
+    const b = new Battle(cfg, units, enemies, createRng(4), 5, bossData as unknown as BossConfig);
+    b.enablePrep(3);
+    expect(b.jamBoss(2)).toBe(2);
+    b.startBattle();
+    let jams = -1;
+    for (let t = 0; t < 120000 && jams < 0; t += 50) {
+      b.step(50);
+      if (b.boss?.boss) jams = b.boss.boss.jams;
+    }
+    expect(jams).toBe(2);
   });
   it('満員なら、同じ種類でいちばん格の低い兵を格上げする', () => {
     const b = new Battle(cfg, units, enemies, createRng(5), 1);
@@ -179,8 +204,8 @@ describe('毎階層の準備', () => {
       expect(r.fighter.hp).toBe(r.fighter.maxHp);
     }
     expect(b.allyCount).toBe(b.maxUnits);
-    // 重ねられる兵がいなければ full
-    expect(b.deploy('heavy_mech', 1).kind).toBe('full');
+    // 同じ種類がいなければ、いちばん弱いユニットが吸収する（無駄にならない）
+    expect(b.deploy('heavy_mech', 1).kind).toBe('absorbed');
   });
   it('戦闘中、味方は待機線より前へ進む', () => {
     const b = new Battle(cfg, units, enemies, createRng(6), 1);
@@ -190,8 +215,37 @@ describe('毎階層の準備', () => {
     const f = r.kind === 'spawned' ? r.fighter : null;
     expect(f).not.toBeNull();
     const waiting = f!.y;
-    b.usePrepSpin();
+    b.startBattle();
     run(b, cfg.floor.startDelayMs + 2000);
     expect(f!.y).toBeLessThan(waiting);
+  });
+});
+
+describe('立ち位置（前衛・中衛・後衛）', () => {
+  const noDeployRoll = cfg;
+  it('後衛は前衛より前に出ない', () => {
+    const b = new Battle(noDeployRoll, units, enemies, createRng(2), 1);
+    b.deploy('heavy_mech', 1);
+    b.deploy('spider_tank', 1);
+    for (let t = 0; t < 20000; t += 50) {
+      b.step(50);
+      const front = b.fighters.find((f) => f.side === 'ally' && f.kind === 'heavy_mech' && f.hp > 0);
+      const back = b.fighters.find((f) => f.side === 'ally' && f.kind === 'spider_tank' && f.hp > 0);
+      if (!front || !back) break;
+      // 1歩ぶんの遅れは許す
+      expect(back.y).toBeGreaterThanOrEqual(Math.min(cfg.field.baseY, front.y + cfg.formation!.back) - back.speed * 0.05 - 1);
+    }
+  });
+  it('射程の長いユニットは、敵に近づかれると下がる', () => {
+    const b = new Battle(noDeployRoll, units, enemies, createRng(3), 1);
+    const tank = (b.deploy('spider_tank', 1) as { fighter: { y: number; x: number } }).fighter;
+    const foe = (b.deploy('heavy_mech', 1) as { fighter: { side: string; y: number; x: number } }).fighter;
+    tank.y = 300;
+    foe.side = 'enemy';
+    foe.x = tank.x;
+    foe.y = 260; // 射程230の6割（138）より近い
+    const before = tank.y;
+    b.step(100);
+    expect(tank.y).toBeGreaterThan(before);
   });
 });

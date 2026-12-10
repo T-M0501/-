@@ -103,9 +103,10 @@ describe('ボスのリール', () => {
   it('妨害を溜めると、次の回転で1列止まる（上限あり）', () => {
     const always = { ...bossCfg, bosses: bossCfg.bosses.map((x) => ({ ...x, reel: { ...x.reel, sevenChance: 1 } })) };
     const b = new Battle(cfg, units, enemies, createRng(1), 5, always);
-    expect(b.jamBoss(1)).toBe(0); // ボスがいないときは無効
+    expect(b.jamBoss(1)).toBe(1); // ボスが出る前は、出てきたときのために取っておく
     runUntil(b, (e) => e.type === 'bossSpawn');
-    expect(b.jamBoss(10)).toBe(bossCfg.maxJams);
+    expect(b.boss!.boss!.jams).toBe(1);
+    expect(b.jamBoss(10)).toBe(bossCfg.maxJams - 1);
     const ev = runUntil(b, (e) => e.type === 'bossSpinResult');
     const r = ev.find((e) => e.type === 'bossSpinResult');
     expect(r && r.type === 'bossSpinResult' && r.jammed).toBe(true);

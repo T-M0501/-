@@ -1,9 +1,8 @@
 {
   "names": ["", "量産型", "改良型", "特注型", "試作型"],
   "colors": ["0x000000", "0x9a9a9a", "0x5aa8ff", "0xc070ff", "0xffc030"],
-  "noRoleRank": 1,
-  "roleRank": { "replay": 1, "bell": 1, "cherry_weak": 2, "cherry_strong": 2, "chance": 2, "suika": 3, "strong_bell": 3, "reg": 3, "big": 4 },
-  "bonusGameRank": { "reg": 2, "big": 3 },
-  "matchBonus": [0, 0, 1, 2],
+  "rankByLines": [1, 1, 2, 3, 4],
+  "wildLineRankBonus": 1,
+  "jackpotRank": 4,
   "baseMaxRank": 2
 }

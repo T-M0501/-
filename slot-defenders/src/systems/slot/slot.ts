@@ -1,7 +1,9 @@
 // スロット本体の純粋なロジック。Phaserに依存しない。
+// 3×3の盤の、8本の線（横3・縦3・斜め2）のどれかに同じ図柄が3つ並ぶと、その図柄のユニットが出る。
+// 「蒸気の7」（wild）は何にでもなる。9マス全部が同じ図柄なら大当たり。
 import type { Rng } from '../rng';
 
-export type SymbolRole = 'unit' | 'coin' | 'junk' | 'bonus';
+export type SymbolRole = 'unit' | 'coin' | 'junk' | 'wild';
 
 export interface SymbolDef {
   id: string;
@@ -10,72 +12,53 @@ export interface SymbolDef {
   role: SymbolRole;
   /** role が unit のとき、出撃するユニットのID */
   unit?: string;
-}
-
-export type RoleKind = 'line' | 'leftCorner' | 'leftMiddle';
-export type BonusType = 'big' | 'reg';
-
-/** 役（小役とボーナス）。出目の形と配当 */
-export interface RoleDef {
-  id: string;
-  name: string;
-  /** line: 当たりの線に3つ揃う ／ leftCorner: 左リールの上段か下段 ／ leftMiddle: 左リールの中段 */
-  kind: RoleKind;
-  symbol: string;
-  coins: number;
-  /** 再始動（リプレイ）：次の回転がすぐ始まる */
-  replay?: boolean;
-  /** レア役：モードの昇格抽選や演出のきっかけになる */
-  rare?: boolean;
-  bonus?: BonusType;
+  /** ボスのリールを止める数（歯車） */
+  bossJam?: number;
 }
 
 export interface SlotConfig {
   /** リールごとの図柄の並び（帯） */
   reels: string[][];
-  /** 当たりの線。リールごとの行番号（0=上段, 1=中段, 2=下段） */
-  paylines: number[][];
-  /** 出撃に使う行 */
-  deployRow: number;
-  /** 押した位置から、最大何コマ滑らせて止めるか */
-  maxSlip: number;
-  /** 出撃の行に歯車が1つあるごとの金貨 */
-  coinPerGearOnDeployRow: number;
-  roles: RoleDef[];
-  /**
-   * レア役を引いたときの、決まった止まり方（スロットに詳しくなくても分かるように）。
-   * tenpai：左と中のリールで、その図柄が当たりの線の上に2つ並ぶ（テンパイ）／ row：左リールのその行に止める
-   */
-  rareStops?: Record<string, RareStop>;
+  /** 当たりの線。[リール, 行] のマス3つ（行0=上段） */
+  lines: [number, number][][];
+  /** 何にでもなる図柄 */
+  wild: string;
+  /** 盤にある歯車1つごとの金貨 */
+  coinPerGear: number;
+  /** 7だけで揃った線1本ごとの金貨 */
+  wildLineCoins: number;
+  /** 大当たり（図柄ごと）の金貨 */
+  jackpotCoins: number;
 }
-
-export type RareStop = { type: 'tenpai'; reels: number[] } | { type: 'row'; reel: number; row: number };
 
 export interface LineWin {
-  /** 線の番号。左リールだけで成立する役は -1 */
+  /** lines の番号 */
   line: number;
-  role: string;
+  /** 揃った図柄（7だけなら wild の図柄） */
   symbol: string;
-  coins: number;
 }
 
-export interface Spawn {
+export interface Summon {
   unit: string;
-  /** 出撃の行に同じ図柄がいくつあったか（1〜3） */
-  tier: number;
+  /** その図柄の線が何本揃ったか */
+  lines: number;
 }
 
 export interface SpinResult {
   /** grid[リール][行]。行0が上段 */
   grid: string[][];
   lineWins: LineWin[];
-  spawns: Spawn[];
-  /** 出撃の行にあったガラクタの数 */
+  /** 出るユニット（種類ごとに1体。ランクは本数で決まる） */
+  summons: Summon[];
+  /** 7だけで揃った線の数 */
+  wildLines: number;
+  /** 盤にあったガラクタの数 */
   junk: number;
+  /** 盤にあった歯車の数 */
+  gears: number;
   coins: number;
-  /** 揃ったボーナス（なければ null） */
-  bonus: BonusType | null;
-  replay: boolean;
+  /** 9マス全部が同じ図柄なら、その図柄（7だけなら wild） */
+  jackpot: string | null;
 }
 
 export const ROWS = 3;
@@ -87,7 +70,6 @@ export function mod(n: number, len: number): number {
 /**
  * リールの位置（小数。中段に来ている図柄の番号）から、止まる図柄の番号を求める。
  * タップで止めたとき（目押し）の「押した位置」。リールは戻らないので、次に中段へ来る図柄。
- * 実際に止まる位置は、ここから最大 maxSlip コマ滑らせて control.ts が決める。
  */
 export function stopFromPosition(position: number, len: number): number {
   return mod(Math.ceil(position), len);
@@ -116,24 +98,27 @@ export function randomStops(reels: string[][], rng: Rng): number[] {
   return reels.map((strip) => rng.int(0, strip.length - 1));
 }
 
-/** 盤面に出ている役をすべて返す（同じ役が複数の線に出ればその数だけ） */
-export function detectRoles(grid: string[][], config: SlotConfig): LineWin[] {
-  const wins: LineWin[] = [];
-  for (const role of config.roles) {
-    if (role.kind === 'line') {
-      config.paylines.forEach((rows, line) => {
-        if (rows.every((row, reel) => grid[reel][row] === role.symbol)) {
-          wins.push({ line, role: role.id, symbol: role.symbol, coins: role.coins });
-        }
-      });
-    } else if (role.kind === 'leftCorner') {
-      if (grid[0][0] === role.symbol || grid[0][2] === role.symbol) {
-        wins.push({ line: -1, role: role.id, symbol: role.symbol, coins: role.coins });
-      }
-    } else if (grid[0][1] === role.symbol) {
-      wins.push({ line: -1, role: role.id, symbol: role.symbol, coins: role.coins });
-    }
+/** マスの並びが1つの図柄にそろうなら、その図柄（7だけなら wild）。そろわなければ null */
+export function matchOf(cells: readonly string[], wild: string): string | null {
+  let found: string | null = null;
+  for (const c of cells) {
+    if (c === wild) continue;
+    if (found === null) found = c;
+    else if (found !== c) return null;
   }
+  return found ?? wild;
+}
+
+/** 盤面で揃った線をすべて返す */
+export function detectLines(grid: string[][], config: Pick<SlotConfig, 'lines' | 'wild'>): LineWin[] {
+  const wins: LineWin[] = [];
+  config.lines.forEach((cells, line) => {
+    const symbol = matchOf(
+      cells.map(([reel, row]) => grid[reel][row]),
+      config.wild,
+    );
+    if (symbol !== null) wins.push({ line, symbol });
+  });
   return wins;
 }
 
@@ -144,31 +129,21 @@ export function evaluate(grid: string[][], config: SlotConfig, symbols: readonly
     if (!s) throw new Error(`未定義の図柄: ${id}`);
     return s;
   };
-  const roleById = new Map(config.roles.map((r) => [r.id, r]));
 
-  const lineWins = detectRoles(grid, config);
-  let bonus: BonusType | null = null;
-  let replay = false;
+  const lineWins = detectLines(grid, config);
+  const perUnit = new Map<string, number>();
+  let wildLines = 0;
   for (const w of lineWins) {
-    const r = roleById.get(w.role);
-    if (r?.bonus) bonus = r.bonus;
-    if (r?.replay) replay = true;
+    const s = def(w.symbol);
+    if (s.role === 'wild') wildLines++;
+    else if (s.role === 'unit' && s.unit) perUnit.set(s.unit, (perUnit.get(s.unit) ?? 0) + 1);
   }
+  const summons: Summon[] = [...perUnit].map(([unit, lines]) => ({ unit, lines }));
 
-  const deploy = grid.map((col) => col[config.deployRow]);
-  const counts = new Map<string, number>();
-  for (const id of deploy) counts.set(id, (counts.get(id) ?? 0) + 1);
-
-  const spawns: Spawn[] = [];
-  let junk = 0;
-  let gearCoins = 0;
-  for (const [id, n] of counts) {
-    const s = def(id);
-    if (s.role === 'unit' && s.unit) spawns.push({ unit: s.unit, tier: n });
-    else if (s.role === 'junk') junk += n;
-    else if (s.role === 'coin') gearCoins += n * config.coinPerGearOnDeployRow;
-  }
-
-  const coins = gearCoins + lineWins.reduce((sum, w) => sum + w.coins, 0);
-  return { grid, lineWins, spawns, junk, coins, bonus, replay };
+  const all = grid.flat();
+  const junk = all.filter((id) => def(id).role === 'junk').length;
+  const gears = all.filter((id) => def(id).role === 'coin').length;
+  const jackpot = matchOf(all, config.wild);
+  const coins = gears * config.coinPerGear + wildLines * config.wildLineCoins + (jackpot ? config.jackpotCoins : 0);
+  return { grid, lineWins, summons, wildLines, junk, gears, coins, jackpot };
 }
