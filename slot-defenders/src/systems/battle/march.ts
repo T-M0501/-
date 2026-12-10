@@ -31,6 +31,10 @@ export interface MarchConfig {
     spawnAheadPx: number;
     /** 群れを置く間隔（m） */
     groupEveryM: number;
+    /** 最初の群れまでの距離（m）。無ければ groupEveryM */
+    firstGroupM?: number;
+    /** 1体が起きたとき、いっしょに起きる仲間の範囲（px） */
+    wakeRadiusPx?: number;
     groupBase: number;
     /** 100m ごとに群れが何体ふえるか */
     groupPer100m: number;
@@ -102,6 +106,8 @@ export class March {
   bigKills = 0;
   private nextId = 1;
   private nextGroupM: number;
+  /** 起きた敵（ユニットか釜に気づいた）。寝ている敵はその場で待つ */
+  private awake = new Set<number>();
   /** 次のボス（倒すまで先へ進めない）。出たら gateBossId が入る */
   private gate: { m: number; type: BossType };
   private gateBossId: number | null = null;
@@ -123,7 +129,7 @@ export class March {
     const start = Math.max(0, startM) * cfg.pxPerMeter;
     this.relayPos = start;
     this.maxFront = start;
-    this.nextGroupM = startM + cfg.enemies.groupEveryM;
+    this.nextGroupM = startM + (cfg.enemies.firstGroupM ?? cfg.enemies.groupEveryM);
     this.gate = nextBossAt(cfg, startM);
   }
 
@@ -339,6 +345,7 @@ export class March {
       const def = this.pickWeighted(pool.length > 0 ? pool : this.enemies);
       const f = this.makeFighter('enemy', def.id, 1, def, def.hp * s.hp, def.atk * s.atk, def.aggroRange, Math.round(def.coins * s.coins), m * this.cfg.pxPerMeter + i * 24);
       this.fighters.push(f);
+      this.awake.add(f.id); // 押し寄せる敵は最初から起きている
       this.pending.push({ type: 'spawn', fighter: f });
     }
     this.pending.push({ type: 'reinforce', count });
@@ -521,6 +528,7 @@ export class March {
     if (f.boss) this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
     const target = this.nearestFoe(f);
+    if (target && f.side === 'enemy') this.wake(f);
     if (target) {
       if (target.dist <= f.range) {
         if (f.cooldown <= 0) this.attack(f, target.foe, events);
@@ -539,13 +547,28 @@ export class March {
       return;
     }
     if (f.boss) return; // ボスは自分の場所で待つ
-    // 敵は中継の釜へ向かい、着いたら釜をたたく
+    // 寝ている敵はその場で待つ。釜が近づいたら起きる
     const at = this.pos(f);
+    if (!this.awake.has(f.id)) {
+      if (at - this.relayPos <= f.aggroRange) this.wake(f);
+      else return;
+    }
+    // 起きた敵は中継の釜へ向かい、着いたら釜をたたく
     if (at > this.relayPos + f.range * 0.5) this.moveTo(f, Math.max(this.relayPos, at - step));
     else if (f.cooldown <= 0) {
       this.relayHp -= f.atk;
       f.cooldown = f.attackIntervalMs;
       events.push({ type: 'baseHit', damage: f.atk, x: f.x });
+    }
+  }
+
+  /** 敵を起こす。近くの仲間（同じ群れ）もいっしょに起きる */
+  private wake(f: Fighter): void {
+    if (this.awake.has(f.id)) return;
+    this.awake.add(f.id);
+    const r = this.cfg.enemies.wakeRadiusPx ?? 0;
+    for (const o of this.fighters) {
+      if (o.side === 'enemy' && !o.boss && o.hp > 0 && !this.awake.has(o.id) && Math.abs(this.pos(o) - this.pos(f)) <= r) this.awake.add(o.id);
     }
   }
 

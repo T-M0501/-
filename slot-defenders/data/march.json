@@ -8,7 +8,7 @@
   "minSpacing": 34,
   "enemies": {
     "spawnAheadPx": 1000,
-    "groupEveryM": 16,
+    "groupEveryM": 16, "firstGroupM": 45, "wakeRadiusPx": 90,
     "groupBase": 2,
     "groupPer100m": 1,
     "groupMax": 6,
