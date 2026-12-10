@@ -49,6 +49,14 @@
     { "id": "n08", "trigger": "bigStart", "speaker": "nanatsu", "once": true, "text": "しゅーっ！ きたきた、七の刻だよ！\n兵がどんどん強く鋳られる！" },
     { "id": "n09", "trigger": "bigStart", "speaker": "nanatsu", "once": false, "text": "七の刻！ 回して回して！" },
     { "id": "n10", "trigger": "regStart", "speaker": "nanatsu", "once": true, "text": "蒸気噴出！ ちょっと短いけど、\nそのぶん一気に吹くよ！" },
-    { "id": "n11", "trigger": "bonusEnd", "speaker": "nanatsu", "once": true, "text": "ふう、ひと息。\n……この熱、まだ残ってるかもね？" }
+    { "id": "n11", "trigger": "bonusEnd", "speaker": "nanatsu", "once": true, "text": "ふう、ひと息。\n……この熱、まだ残ってるかもね？" },
+    { "id": "h01", "trigger": "firstWall", "speaker": "hazure", "once": true, "text": "はずれ、三つ。……もらうよぉ。\n壁にしとく。" },
+    { "id": "h02", "trigger": "firstWall", "speaker": "hazure", "once": true, "text": "いらないもんなんて、ないんだなあ。\n積めば、立つ。" },
+    { "id": "h03", "trigger": "wallRepaired", "speaker": "hazure", "once": true, "text": "まだ立ってるなあ。\n……上に積んどくよぉ。" },
+    { "id": "n12", "trigger": "effect_thunder", "speaker": "nanatsu", "once": true, "text": "ばりばりっ！ 蒸気が上の配管で\n雷になったよ。いい事故！" },
+    { "id": "n13", "trigger": "effect_cutin", "speaker": "nanatsu", "once": true, "text": "重装機兵の型が、勝手に回った！\n……これ、けっこう熱いよ？" },
+    { "id": "n14", "trigger": "effect_warning", "speaker": "nanatsu", "once": true, "text": "定刻警報！ 塔が兵を足してきた。\nでもね、塔があせるときは……" },
+    { "id": "n15", "trigger": "effect_warning", "speaker": "nanatsu", "once": true, "text": "……釜のほうも、何か\nつかんでることが多いんだ。" },
+    { "id": "n16", "trigger": "effect_steam", "speaker": "nanatsu", "once": true, "text": "しゅわー。あったかい蒸気で\nみんなひと休み。" }
   ]
 }

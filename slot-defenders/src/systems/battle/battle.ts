@@ -72,6 +72,8 @@ export interface BattleConfig {
   unitAggroRange: number;
   /** 同じ側のユニット同士が近づける距離（重なり防止） */
   minSpacing: number;
+  /** ガラクタの防壁：junkPerWall 個溜まるごとに、ハズレが防壁を積む */
+  junkWall: { junkPerWall: number; hp: number; y: number; maxHpStack: number };
   /** tier（1〜3）ごとの体力・攻撃の倍率 */
   tierMultiplier: number[];
   floor: {
@@ -89,6 +91,9 @@ export interface BattleConfig {
 }
 
 export type Side = 'ally' | 'enemy';
+
+/** 敵が防壁の手前で止まる最小の距離（防壁の厚みの半分くらい） */
+const WALL_GAP = 20;
 
 export interface Fighter {
   id: number;
@@ -109,6 +114,8 @@ export interface Fighter {
   coins: number;
   /** ボスのときだけ持つ */
   boss?: BossState;
+  /** ガラクタの防壁（動かず攻撃もしない。敵の行く手をふさぐ） */
+  wall?: true;
 }
 
 export type BattleEvent =
@@ -124,7 +131,11 @@ export type BattleEvent =
   | { type: 'bossSpinResult'; id: number; symbols: BossSymbol[]; special: boolean; jammed: boolean }
   | { type: 'bossSpecial'; id: number; x: number; y: number; allyDamage: number; baseDamage: number }
   | { type: 'bossJam'; id: number; jams: number }
-  | { type: 'farming'; floor: number };
+  | { type: 'farming'; floor: number }
+  | { type: 'strike'; targets: { x: number; y: number }[] }
+  | { type: 'heal'; allies: number; base: number }
+  | { type: 'reinforce'; count: number }
+  | { type: 'wallBuilt'; x: number; y: number; hp: number; maxHp: number; repaired: boolean };
 
 export type BattleState = 'starting' | 'fighting' | 'cleared' | 'defeated';
 
@@ -214,8 +225,116 @@ export class Battle {
     return this.cfg.maxUnits + this.maxUnitsBonus;
   }
 
+  /** 出撃している兵の数（防壁は数えない） */
   get allyCount(): number {
-    return this.fighters.filter((f) => f.side === 'ally').length;
+    return this.fighters.filter((f) => f.side === 'ally' && !f.wall).length;
+  }
+
+  /** 戦場の防壁（なければ null） */
+  get wall(): Fighter | null {
+    return this.fighters.find((f) => f.wall) ?? null;
+  }
+
+  /** 溜まっているガラクタの数（防壁を積むと減る） */
+  junk = 0;
+
+  // ---------- スロットの演出が起こす事件 ----------
+
+  /**
+   * 落雷：敵全員に、最大体力の fraction の割合のダメージ。ボスには bossFraction。
+   * 当たった敵の位置を返す
+   */
+  strikeEnemies(fraction: number, bossFraction: number): number {
+    if (this.state === 'defeated') return 0;
+    const targets: { x: number; y: number }[] = [];
+    for (const f of this.fighters) {
+      if (f.side !== 'enemy' || f.hp <= 0) continue;
+      f.hp -= f.maxHp * (f.boss ? bossFraction : fraction);
+      targets.push({ x: f.x, y: f.y });
+    }
+    if (targets.length > 0) this.pending.push({ type: 'strike', targets });
+    return targets.length;
+  }
+
+  /** 蒸気の恵み：兵を最大体力の allyFraction、拠点を最大体力の baseFraction だけ回復 */
+  heal(allyFraction: number, baseFraction: number): void {
+    if (this.state === 'defeated') return;
+    let allies = 0;
+    for (const f of this.fighters) {
+      if (f.side !== 'ally' || f.wall) continue;
+      f.hp = Math.min(f.maxHp, f.hp + f.maxHp * allyFraction);
+      allies++;
+    }
+    const before = this.baseHp;
+    this.baseHp = Math.min(this.maxBaseHp, this.baseHp + this.maxBaseHp * baseFraction);
+    this.pending.push({ type: 'heal', allies, base: this.baseHp - before });
+  }
+
+  /** 定刻警報：この階層の敵を count 体ふやす（戦闘中だけ） */
+  reinforceEnemies(count: number): number {
+    if (count <= 0 || (this.state !== 'fighting' && this.state !== 'starting')) return 0;
+    this.toSpawn += count;
+    this.pending.push({ type: 'reinforce', count });
+    return count;
+  }
+
+  /** 援軍：満員でも1体だけ出撃させる（上限を1つ超えられる） */
+  spawnReinforcement(unitId: string, tier: number): Fighter | null {
+    if (this.state === 'defeated') return null;
+    if (this.allyCount >= this.maxUnits + 1) return null;
+    return this.spawnUnitNow(unitId, tier);
+  }
+
+  /**
+   * ガラクタを足す。junkPerWall 個溜まるごとに防壁を積む（すでにあれば修理して厚くする）。
+   * 積んだ回数を返す
+   */
+  addJunk(n: number): number {
+    if (n <= 0) return 0;
+    this.junk += n;
+    const per = this.cfg.junkWall.junkPerWall;
+    let built = 0;
+    while (this.junk >= per && this.state !== 'defeated') {
+      this.junk -= per;
+      this.buildWall();
+      built++;
+    }
+    return built;
+  }
+
+  private buildWall(): void {
+    const w = this.cfg.junkWall;
+    const hp = w.hp * floorScale(this.cfg, this.floor).hp;
+    const existing = this.wall;
+    if (existing) {
+      // 修理：体力を足す。上限は1枚ぶんの maxHpStack 倍
+      existing.maxHp = Math.min(hp * w.maxHpStack, existing.maxHp + hp);
+      existing.hp = Math.min(existing.maxHp, existing.hp + hp);
+      this.pending.push({ type: 'wallBuilt', x: existing.x, y: existing.y, hp: existing.hp, maxHp: existing.maxHp, repaired: true });
+      return;
+    }
+    const { laneLeft, laneRight } = this.cfg.field;
+    const f: Fighter = {
+      id: this.nextId++,
+      side: 'ally',
+      kind: 'wall',
+      tier: 1,
+      x: (laneLeft + laneRight) / 2,
+      y: w.y,
+      hp,
+      maxHp: hp,
+      atk: 0,
+      range: 0,
+      attackIntervalMs: 0,
+      cooldown: 0,
+      speed: 0,
+      splash: 0,
+      aggroRange: 0,
+      coins: 0,
+      wall: true,
+    };
+    this.fighters.push(f);
+    this.pending.push({ type: 'wallBuilt', x: f.x, y: f.y, hp, maxHp: hp, repaired: false });
   }
 
   /** まだ倒していない敵の数（出現待ちを含む） */
@@ -293,6 +412,10 @@ export class Battle {
   spawnUnit(unitId: string, tier: number): Fighter | null {
     if (this.allyCount >= this.maxUnits) return null;
     if (this.state === 'defeated') return null;
+    return this.spawnUnitNow(unitId, tier);
+  }
+
+  private spawnUnitNow(unitId: string, tier: number): Fighter | null {
     const def = this.units.find((u) => u.id === unitId);
     if (!def) throw new Error(`未定義のユニット: ${unitId}`);
     const m = (this.cfg.tierMultiplier[tier] ?? 1) * (this.unitMult[unitId] ?? 1);
@@ -342,6 +465,7 @@ export class Battle {
       if (f.hp > 0) this.act(f, dtMs, events);
     }
     this.separate();
+    this.keepBehindWall();
     this.removeDead(events);
 
     if (this.state === 'fighting' && this.enemiesLeft === 0) {
@@ -471,7 +595,7 @@ export class Battle {
     let best: Fighter | null = null;
     let bestD = Infinity;
     for (const o of this.fighters) {
-      if (o.side === f.side || o.hp <= 0) continue;
+      if (o.side === f.side || o.hp <= 0 || o.wall) continue;
       const d = Math.hypot(o.x - f.x, o.y - f.y);
       if (d < bestD) {
         bestD = d;
@@ -483,11 +607,21 @@ export class Battle {
   }
 
   private act(f: Fighter, dtMs: number, events: BattleEvent[]): void {
+    if (f.wall) return;
     f.cooldown = Math.max(0, f.cooldown - dtMs);
     if (f.boss && this.state === 'fighting') this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
     const field = this.cfg.field;
     const target = this.state === 'fighting' || this.state === 'starting' || this.state === 'cleared' ? this.nearestFoe(f) : null;
+
+    // 敵は防壁を越えられない。防壁の向こうの相手しかいなければ、防壁をたたく
+    const wall = f.side === 'enemy' ? this.wall : null;
+    if (wall && f.y < wall.y && (!target || target.foe.y >= wall.y)) {
+      const stopY = wall.y - Math.max(f.range, WALL_GAP);
+      if (f.y < stopY) f.y = Math.min(stopY, f.y + step);
+      else if (f.cooldown <= 0) this.attack(f, wall, events);
+      return;
+    }
 
     if (target) {
       if (target.dist <= f.range) {
@@ -533,8 +667,21 @@ export class Battle {
     if (len < 0.001) return;
     const d = Math.min(dist, len);
     const { laneLeft, laneRight, enemySpawnY, baseY } = this.cfg.field;
+    // 敵は防壁より下へ行けない
+    const wall = f.side === 'enemy' ? this.wall : null;
+    const maxY = wall && f.y < wall.y ? wall.y - Math.max(f.range, WALL_GAP) : baseY;
     f.x = Math.min(laneRight, Math.max(laneLeft, f.x + (dx / len) * d));
-    f.y = Math.min(baseY, Math.max(enemySpawnY, f.y + (dy / len) * d));
+    f.y = Math.min(maxY, Math.max(enemySpawnY, f.y + (dy / len) * d));
+  }
+
+  /** 押し合いで防壁の線に食いこんだ敵を、防壁の手前に戻す（防壁より先にいた敵はそのまま） */
+  private keepBehindWall(): void {
+    const wall = this.wall;
+    if (!wall) return;
+    const front = wall.y - WALL_GAP;
+    for (const f of this.fighters) {
+      if (f.side === 'enemy' && f.y > front && f.y <= wall.y + WALL_GAP) f.y = front;
+    }
   }
 
   /** 同じ側どうしが重なっていたら、左右に少し離す */
@@ -546,7 +693,7 @@ export class Battle {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
         const b = list[j];
-        if (a.side !== b.side) continue;
+        if (a.side !== b.side || a.wall || b.wall) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.hypot(dx, dy);

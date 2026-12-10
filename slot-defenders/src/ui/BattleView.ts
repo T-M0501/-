@@ -10,6 +10,7 @@ export interface BattleViewOptions {
   reelSymbols: string[];
   bossBarWidth: number;
   bossReelSize: number;
+  wallBarWidth: number;
 }
 
 interface BossParts {
@@ -48,7 +49,8 @@ export class BattleView {
       alive.add(f.id);
       const s = this.sprites.get(f.id) ?? this.create(f);
       s.img.setPosition(f.x, f.y);
-      s.img.setDepth(f.y);
+      // 防壁は敵より手前に描かない（敵が上からたたく見た目にする）
+      s.img.setDepth(f.wall ? f.y - 30 : f.y);
       // ボスは上が吹き出しに隠れやすいので、体力やリールを足もとに出す
       const top = s.boss ? f.y + 12 : f.y - s.height - 6;
       s.barBg.setPosition(f.x - s.barWidth / 2, top).setDepth(f.y + 0.1);
@@ -98,6 +100,19 @@ export class BattleView {
           this.popText(e.x, e.y - 120, '必殺！', '#ff6a4a', 44);
           break;
         }
+        case 'strike':
+          this.scene.cameras.main.flash(180, 200, 220, 255);
+          for (const t of e.targets) this.bolt(t.x, t.y);
+          break;
+        case 'heal':
+          if (e.base > 0) this.popText(360, 600, `拠点 +${Math.round(e.base)}`, '#9ff0a8', 30);
+          break;
+        case 'reinforce':
+          this.popText(360, 210, `敵 +${e.count}`, '#ff7a5c', 34);
+          break;
+        case 'wallBuilt':
+          this.popText(e.x, e.y - 50, e.repaired ? '防壁 修理' : '防壁！', '#d9c7a0', 32);
+          break;
         case 'bossJam': {
           const s = this.sprites.get(e.id);
           if (s) this.popText(s.img.x, s.img.y - s.height / 2, '妨害！', '#9fd3ff', 34);
@@ -107,6 +122,24 @@ export class BattleView {
           break;
       }
     }
+  }
+
+  /** 上から落ちる稲妻 */
+  private bolt(x: number, y: number): void {
+    const g = this.scene.add.graphics().setDepth(2500);
+    g.lineStyle(4, 0xe8f4ff, 1);
+    g.beginPath();
+    let px = x + Phaser.Math.Between(-30, 30);
+    let py = y - 160;
+    g.moveTo(px, py);
+    for (let i = 0; i < 5; i++) {
+      px = x + Phaser.Math.Between(-18, 18);
+      py += 32;
+      g.lineTo(px, py);
+    }
+    g.lineTo(x, y - 20);
+    g.strokePath();
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 350, onComplete: () => g.destroy() });
   }
 
   clear(): void {
@@ -119,7 +152,7 @@ export class BattleView {
     const img = this.scene.add.image(f.x, f.y, key).setOrigin(0.5, 1);
     img.setScale(height / img.height);
     if (f.side === 'ally' && f.tier >= 3) img.setTint(0xffe6a0);
-    const barWidth = f.boss ? this.opt.bossBarWidth : BAR_WIDTH;
+    const barWidth = f.boss ? this.opt.bossBarWidth : f.wall ? this.opt.wallBarWidth : BAR_WIDTH;
     const barH = f.boss ? 10 : 5;
     const color = f.side === 'ally' ? 0x6fd36f : 0xe0533a;
     const barBg = this.scene.add.rectangle(0, 0, barWidth, barH, 0x000000, 0.7).setOrigin(0, 0.5);

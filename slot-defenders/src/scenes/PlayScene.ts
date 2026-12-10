@@ -4,6 +4,7 @@ import bossData from '../../data/bosses.json';
 import dialogueData from '../../data/dialogue.json';
 import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
+import presentationData from '../../data/presentations.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
@@ -21,6 +22,7 @@ import {
 import { DialogueBook, type DialogueLine } from '../systems/dialogue/dialogue';
 import { createRng, type Rng } from '../systems/rng';
 import { aimPress, chooseStop } from '../systems/slot/control';
+import { pickEffect, situationOf, type EffectDef, type PresentationConfig } from '../systems/slot/presentation';
 import { SlotMachine, type BonusDef, type LotteryConfig, type MachineEvent, type SpinPlan } from '../systems/slot/machine';
 import {
   evaluate,
@@ -42,6 +44,7 @@ const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
 const bonusDefs = slotData.bonus as Record<BonusType, BonusDef>;
 const roleById = new Map(config.roles.map((r) => [r.id, r]));
 const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
+const presentationCfg = presentationData as unknown as PresentationConfig;
 const stageDefs = slotData.stages as Record<string, { name: string; image: string | null; tint: string }>;
 const symbols = symbolData.symbols as SymbolDef[];
 const units = unitData.units as (UnitDef & { displayHeight: number })[];
@@ -100,6 +103,8 @@ export class PlayScene extends Phaser.Scene {
   private slotInfoText!: Phaser.GameObjects.Text;
   private noticeLamp!: Phaser.GameObjects.Arc;
   private lastReplay = false;
+  /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
+  private forcedEffects: string[] = [];
 
   constructor() {
     super('Play');
@@ -133,16 +138,22 @@ export class PlayScene extends Phaser.Scene {
     // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
     const startFloor = Math.max(1, Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 1));
     // 開発・確認用：?flag=big / ?flag=reg で、ボーナスが当たって告知された状態から始める
-    const flag = new URLSearchParams(location.search).get('flag');
+    const params = new URLSearchParams(location.search);
+    const flag = params.get('flag');
+    // 開発・確認用：?fx=thunder,cutin（回すたびに順に演出）、?wall=1（防壁を積んだ状態で始める）
+    this.forcedEffects = (params.get('fx') ?? '').split(',').filter((x) => x);
     if (flag === 'big' || flag === 'reg') {
       this.machine.carried = flag;
       this.machine.noticed = true;
       this.setLamp(true);
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
+    if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
       displayHeight: (side, kind) =>
-        (side === 'ally'
+        kind === 'wall'
+          ? layout.battleView.wallDisplayHeight
+          : (side === 'ally'
           ? unitById.get(kind)?.displayHeight
           : (enemyById.get(kind)?.displayHeight ?? bossById.get(kind)?.displayHeight)) ?? 80,
       tierScaleStep: layout.battleView.tierScaleStep,
@@ -150,6 +161,7 @@ export class PlayScene extends Phaser.Scene {
       reelSymbols: symbols.map((x) => x.id),
       bossBarWidth: layout.battleView.bossBarWidth,
       bossReelSize: layout.battleView.bossReelSize,
+      wallBarWidth: layout.battleView.wallBarWidth,
     });
 
     const dl = layout.dialogue;
@@ -295,7 +307,7 @@ export class PlayScene extends Phaser.Scene {
   /** 止まっていれば回す。回っていれば、左から順に1本止める */
   private onSpinButton(): void {
     if (!this.spinning) {
-      this.spin();
+      this.spin(true);
       return;
     }
     const next = this.reels.findIndex((r, i) => r.isSpinning && this.decided[i] === null);
@@ -304,7 +316,8 @@ export class PlayScene extends Phaser.Scene {
     this.stopReel(next, this.reels[next].pressIndex, 'slip');
   }
 
-  private spin(): void {
+  /** manual：手で回した（釜が張りきって、演出が起きやすい） */
+  private spin(manual = false): void {
     if (this.spinning || this.reels.some((r) => !r.isIdle)) return;
     this.autoTimer?.remove();
     this.autoTimer = null;
@@ -315,6 +328,13 @@ export class PlayScene extends Phaser.Scene {
     this.plan = this.machine.beginSpin(this.rng);
     this.handleMachineEvents(this.plan.events);
     if (this.plan.small && rareRoles.has(this.plan.small)) this.say('firstRare');
+    // 演出は、出目ではなく内部抽選の結果から選ぶ（レバーを叩いた瞬間に出る）
+    const situation = situationOf(this.plan, this.machine.inBonus, rareRoles);
+    const forced = this.forcedEffects.shift();
+    const effect = forced
+      ? (presentationCfg.effects.find((e) => e.id === forced) ?? null)
+      : pickEffect(presentationCfg, situation, manual, this.rng);
+    if (effect) this.playEffect(effect);
     this.say('firstSpin');
     let stopped = 0;
     for (const reel of this.reels) {
@@ -419,8 +439,11 @@ export class PlayScene extends Phaser.Scene {
     if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
     if (full) lines.push('ユニットが満員で出撃できない');
     if (coins > 0) lines.push(`+${coins} コイン`);
-    // TODO(仕様未定): ガラクタの防壁は S5 の後半で作る。今は表示だけ
-    if (result.junk > 0) lines.push(`ガラクタ +${result.junk}`);
+    // 中段のガラクタが溜まると、ハズレが防壁を積む
+    if (result.junk > 0) {
+      this.battle.addJunk(result.junk);
+      lines.push(`ガラクタ ${this.battle.junk}/${battleData.junkWall.junkPerWall}`);
+    }
     this.resultText.setText(lines.join('\n'));
 
     // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
@@ -477,6 +500,47 @@ export class PlayScene extends Phaser.Scene {
           break;
       }
     }
+  }
+
+  /** 演出を見せて、戦場に事件を起こす */
+  private playEffect(effect: EffectDef): void {
+    this.showBanner(effect.banner, effect.color);
+    if (effect.image) this.playCutin(`fx_${effect.image}`);
+    const ev = effect.event;
+    switch (ev.type) {
+      case 'strike':
+        this.battle.strikeEnemies(ev.fraction, ev.bossFraction);
+        break;
+      case 'reinforcement':
+        this.battle.spawnReinforcement(ev.unit, ev.tier);
+        break;
+      case 'enemyReinforce':
+        this.battle.reinforceEnemies(ev.count);
+        break;
+      case 'heal':
+        this.battle.heal(ev.allyFraction, ev.baseFraction);
+        break;
+      default:
+        break;
+    }
+    this.say(`effect_${effect.id}`);
+  }
+
+  /** カットイン：横長の絵が右から入って、左へ抜ける */
+  private playCutin(key: string): void {
+    if (!this.textures.exists(key)) return;
+    const c = layout.cutin;
+    const img = this.add.image(layout.gameWidth * 1.5, c.y, key).setDepth(HUD_DEPTH + 8).setAlpha(c.alpha);
+    img.setScale(c.width / img.width);
+    this.tweens.chain({
+      targets: img,
+      tweens: [
+        { x: layout.gameWidth / 2, duration: c.durationMs * 0.25, ease: 'Cubic.easeOut' },
+        { x: layout.gameWidth / 2 - 20, duration: c.durationMs * 0.5 },
+        { x: -layout.gameWidth / 2, alpha: 0, duration: c.durationMs * 0.25, ease: 'Cubic.easeIn' },
+      ],
+      onComplete: () => img.destroy(),
+    });
   }
 
   /** ステージを変える。背景の絵がまだ無いステージは、今の背景に色をかけて代わりにする */
@@ -545,6 +609,9 @@ export class PlayScene extends Phaser.Scene {
         case 'floorClear':
           this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
           if (e.floor === 1) this.say('floorClear1');
+          break;
+        case 'wallBuilt':
+          this.say(e.repaired ? 'wallRepaired' : 'firstWall');
           break;
         case 'bossSpawn':
           this.bossIds.set(e.id, e.bossType);

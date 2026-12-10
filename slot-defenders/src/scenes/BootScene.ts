@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import bossData from '../../data/bosses.json';
 import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
+import presentationData from '../../data/presentations.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
@@ -26,6 +27,8 @@ export class BootScene extends Phaser.Scene {
     for (const u of unitData.units) this.load.image(`unit_${u.id}`, u.image);
     for (const e of enemyData.enemies) this.load.image(`enemy_${e.id}`, e.image);
     for (const b of bossData.bosses) this.load.image(`enemy_${b.id}`, b.image);
+    // 演出のカットイン
+    for (const [key, path] of Object.entries(presentationData.images)) this.load.image(`fx_${key}`, path);
     // ステージの背景（絵が届いたものだけ。無いステージは PlayScene が色で代用する）
     for (const [id, st] of Object.entries(slotData.stages)) if (st.image) this.load.image(`stage_${id}`, st.image);
   }
@@ -36,6 +39,8 @@ export class BootScene extends Phaser.Scene {
       const enamel = (s as { enamel?: EnamelDef }).enamel;
       if (s.image && enamel) this.paintEnamel(`sym_${s.id}`, enamel);
     }
+    // ガラクタの防壁（仮の絵。Geminiの絵が届いたら差し替える）
+    if (!this.textures.exists('unit_wall')) this.drawPlaceholderWall('unit_wall');
     // 絵がまだ届いていない図柄は、仮の絵を描いておく
     for (const s of symbolData.symbols) {
       const ph = (s as { placeholder?: { body: string; rim: string; mark: string } }).placeholder;
@@ -58,6 +63,26 @@ export class BootScene extends Phaser.Scene {
     ctx.putImageData(img, 0, 0);
     this.textures.remove(key);
     this.textures.addCanvas(key, canvas);
+  }
+
+  /** 仮の絵：ガラクタを横に積んだ防壁 */
+  private drawPlaceholderWall(key: string): void {
+    const w = 240;
+    const h = 70;
+    const g = this.make.graphics({}, false);
+    g.fillStyle(0x000000, 0.45).fillRoundedRect(4, 18, w - 8, h - 18, 10);
+    const colors = [0x8a6a44, 0x9a7a50, 0x6e6e6e, 0xa8824e, 0x5e544a];
+    for (let i = 0; i < 18; i++) {
+      const x = 6 + ((i * 29) % (w - 46));
+      const y = 12 + ((i * 11) % 30);
+      g.fillStyle(colors[i % colors.length]).fillRect(x, y, 34 + (i % 3) * 6, 18 + (i % 2) * 8);
+      g.lineStyle(2, 0x2a2018).strokeRect(x, y, 34 + (i % 3) * 6, 18 + (i % 2) * 8);
+    }
+    g.lineStyle(5, 0xd9a441).lineBetween(8, h - 10, w - 8, h - 10);
+    g.fillStyle(0xd9a441);
+    for (let x = 14; x < w; x += 42) g.fillCircle(x, h - 10, 6);
+    g.generateTexture(key, w, h);
+    g.destroy();
   }
 
   /** 仮の図柄：蒸気弁のハンドル（Geminiの絵が届いたら差し替える） */

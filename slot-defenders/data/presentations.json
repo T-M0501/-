@@ -1,0 +1,32 @@
+{
+  "fireChance": { "hazure": 0.03, "small": 0.03, "rare": 0.35, "bonus": 0.75, "bonusGame": 0.15 },
+  "manualChanceMult": 1.5,
+  "images": { "cutin": "effects/21_effect_cutin_heavy_mech.webp", "warning": "effects/22_effect_warning_corridor.webp" },
+  "effects": [
+    {
+      "id": "thunder", "name": "雷雲", "banner": "雷雲！ 落雷", "color": "#cfe6ff",
+      "weights": { "hazure": 2, "small": 2, "rare": 30, "bonus": 25, "bonusGame": 4 },
+      "event": { "type": "strike", "fraction": 0.35, "bossFraction": 0.06 }
+    },
+    {
+      "id": "cutin", "name": "援軍", "banner": "援軍！ 重装機兵", "color": "#ffd34d", "image": "cutin",
+      "weights": { "hazure": 1, "small": 2, "rare": 15, "bonus": 30, "bonusGame": 3 },
+      "event": { "type": "reinforcement", "unit": "heavy_mech", "tier": 3 }
+    },
+    {
+      "id": "warning", "name": "定刻警報", "banner": "定刻警報！ 敵の増援", "color": "#ff7a5c", "image": "warning",
+      "weights": { "hazure": 1, "small": 1, "rare": 5, "bonus": 30, "bonusGame": 0 },
+      "event": { "type": "enemyReinforce", "count": 3 }
+    },
+    {
+      "id": "steam", "name": "蒸気の恵み", "banner": "蒸気の恵み 回復", "color": "#bff0e8",
+      "weights": { "hazure": 6, "small": 6, "rare": 10, "bonus": 8, "bonusGame": 3 },
+      "event": { "type": "heal", "allyFraction": 0.5, "baseFraction": 0.05 }
+    },
+    {
+      "id": "whisper", "name": "ナナツのささやき", "banner": "……しゅっ？", "color": "#ffe9b8",
+      "weights": { "hazure": 10, "small": 8, "rare": 5, "bonus": 7, "bonusGame": 0 },
+      "event": { "type": "none" }
+    }
+  ]
+}

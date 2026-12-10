@@ -27,5 +27,6 @@
     "clearDelayMs": 1800,
     "defeatDelayMs": 2500
   },
-  "minSpacing": 34
+  "minSpacing": 34,
+  "junkWall": { "junkPerWall": 3, "hp": 120, "y": 520, "maxHpStack": 3 }
 }
