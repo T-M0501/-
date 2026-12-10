@@ -54,7 +54,10 @@ import { FieldView, type FieldFx } from '../ui/FieldView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
-import { getBook, getMeta, persist, takeCarry, takeLoadedRun } from './session';
+import { getBook, getMeta, getSettings, persist, setSettings, takeCarry, takeLoadedRun } from './session';
+import { clearSave } from '../save/store';
+import helpData from '../../data/help.json';
+import { MenuOverlay } from '../ui/MenuOverlay';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 
@@ -141,10 +144,10 @@ export class PlayScene extends Phaser.Scene {
   private bigKills = 0;
   /** 転生に向かっている（時計の巻き戻し中） */
   private rebirthing = false;
-  private rebirthButton!: Phaser.GameObjects.Container;
-  private rebirthLabel!: Phaser.GameObjects.Text;
+  private menu!: MenuOverlay;
+  /** メニューを開いて一時停止している */
+  private paused = false;
   /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
-  private rebirthConfirmAt = -Infinity;
   /** ブラウザが裏に回った時刻（戻ったときに放置の収入を出す） */
   private hiddenAt: number | null = null;
 
@@ -177,7 +180,6 @@ export class PlayScene extends Phaser.Scene {
     this.manualStop = false;
     this.decided = [];
     this.rebirthing = false;
-    this.rebirthConfirmAt = -Infinity;
     this.midKills = 0;
     this.bigKills = 0;
     this.reels = [];
@@ -268,7 +270,7 @@ export class PlayScene extends Phaser.Scene {
     });
     this.book = getBook(this.registry);
     this.createRetryButton();
-    this.createRebirthButton();
+    this.createMenu();
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -360,6 +362,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private tick(_t: number, dt: number): void {
+    this.menu.update(this.time.now);
+    if (this.paused) return;
     // タブの切り替え直後などに、一度に大きく進みすぎないようにする
     const step = Math.min(dt, 100);
     for (const r of this.reels) r.update(step);
@@ -657,7 +661,7 @@ export class PlayScene extends Phaser.Scene {
       this.battle.addJunk(result.junk);
       lines.push(`ガラクタ ${this.battle.junk}/${battleData.junkWall.junkPerWall}`);
     }
-    this.resultText.setText(lines.join('\n'));
+    this.resultText.setText(lines.join('　'));
 
     // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
     const deployRow = result.grid.map((col) => col[config.deployRow]);
@@ -669,7 +673,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.battle.inPrep) {
       const left = this.battle.usePrepSpin();
       if (left > 0) lines.push(`準備 あと ${left} 回`);
-      this.resultText.setText(lines.join('\n'));
+      this.resultText.setText(lines.join('　'));
     }
     if (result.spawns.length > 0) this.say('firstSpawn');
     if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
@@ -934,11 +938,11 @@ export class PlayScene extends Phaser.Scene {
   private createRetryButton(): void {
     const r = layout.retryButton;
     const bg = this.add
-      .rectangle(0, 0, r.width, r.height, 0x6a1f14, 0.95)
-      .setStrokeStyle(3, 0xffb070)
+      .rectangle(0, 0, r.width, r.height, 0x2a1a14, 0.85)
+      .setStrokeStyle(2, 0xd98a61)
       .setInteractive({ useHandCursor: true });
     const text = this.add
-      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: '28px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: `${r.fontSize}px`, color: '#ffd8c0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0.5);
     bg.on('pointerdown', () => {
       if (this.battle.retryBoss()) this.battleView.clear();
@@ -946,32 +950,48 @@ export class PlayScene extends Phaser.Scene {
     this.retryButton = this.add.container(r.x, r.y, [bg, text]).setDepth(HUD_DEPTH + 5).setVisible(false);
   }
 
-  /** 自分から転生するボタン（決まった階層に届いたら出る）。2回押すと転生する */
-  private createRebirthButton(): void {
-    const r = layout.rebirthButton;
-    const bg = this.add
-      .rectangle(0, 0, r.width, r.height, 0x3a2550, 0.95)
-      .setStrokeStyle(3, 0xc9a8e8)
-      .setInteractive({ useHandCursor: true });
-    this.rebirthLabel = this.add
-      .text(0, 0, '', {
-        fontFamily: FONT,
-        fontSize: `${r.fontSize}px`,
-        color: '#fff2d0',
-        stroke: '#000',
-        strokeThickness: 4,
-        align: 'center',
-      })
-      .setOrigin(0.5);
-    bg.on('pointerdown', () => {
-      if (this.rebirthing) return;
-      if (this.time.now - this.rebirthConfirmAt <= r.confirmMs) {
-        this.beginRebirth(true);
-      } else {
-        this.rebirthConfirmAt = this.time.now;
-      }
+  /** ☰メニュー（一時停止・遊び方・音量・転生・データ消去・クレジット） */
+  private createMenu(): void {
+    this.paused = false;
+    const help = helpData as { howTo: string[]; rolesTitle: string; roleNotes: Record<string, string>; credits: string[] };
+    this.menu = new MenuOverlay(this, layout.menu, {
+      font: FONT,
+      depth: HUD_DEPTH + 40,
+      help: {
+        howTo: help.howTo,
+        rolesTitle: help.rolesTitle,
+        roles: config.roles.map((r) => ({ name: r.name, coins: r.coins, note: help.roleNotes[r.id] ?? '' })),
+        credits: help.credits,
+      },
+      getVolume: () => getSettings(this.registry),
+      setVolume: (v) => {
+        setSettings(this.registry, { ...getSettings(this.registry), ...v });
+        this.save();
+      },
+      rebirthState: () => {
+        if (this.rebirthing) return { ok: false, label: '転生中…' };
+        if (!canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor)) {
+          const why = this.runMaxFloor < metaCfg.manualMinFloor ? `階層${metaCfg.manualMinFloor}から` : 'もう1階層進むと';
+          return { ok: false, label: `転生（${why}）` };
+        }
+        return { ok: true, label: `転生する（結晶 +${gemsFor(metaCfg, this.runSummary(true)).total}）` };
+      },
+      onRebirth: () => this.beginRebirth(true),
+      onReset: () => {
+        void clearSave().then(() => location.assign(location.pathname));
+      },
+      onOpenChange: (open) => {
+        // 開いている間は、戦場もリールもタイマーも止める
+        this.paused = open;
+        this.time.paused = open;
+        if (open) {
+          this.tweens.pauseAll();
+          this.save();
+        } else {
+          this.tweens.resumeAll();
+        }
+      },
     });
-    this.rebirthButton = this.add.container(r.x, r.y, [bg, this.rebirthLabel]).setDepth(HUD_DEPTH + 5).setVisible(false);
   }
 
   private runSummary(manual: boolean): RunSummary {
@@ -1028,11 +1048,10 @@ export class PlayScene extends Phaser.Scene {
 
   private createHud(): void {
     const h = layout.hud;
-    const W = layout.gameWidth;
     const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
     this.coinText = this.add.text(h.left, h.rowY, '', style).setDepth(HUD_DEPTH);
     this.floorText = this.add
-      .text(W - h.margin, h.rowY, '', { ...style, color: '#f0d9a8' })
+      .text(h.rightX, h.rowY, '', { ...style, color: '#f0d9a8' })
       .setOrigin(1, 0)
       .setDepth(HUD_DEPTH);
 
@@ -1049,7 +1068,7 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(HUD_DEPTH);
     this.unitText = this.add
-      .text(W - h.margin, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
+      .text(h.rightX, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
       .setOrigin(1, 0.5)
       .setDepth(HUD_DEPTH);
 
@@ -1068,14 +1087,14 @@ export class PlayScene extends Phaser.Scene {
       .setVisible(false);
 
     this.resultText = this.add
-      .text(h.centerX, h.resultY, '', {
+      .text(h.resultX, h.resultY, '', {
         fontFamily: FONT,
         fontSize: `${h.resultFontSize}px`,
         color: '#fff2d0',
         stroke: '#000',
-        strokeThickness: 5,
+        strokeThickness: 4,
         align: 'center',
-        wordWrap: { width: h.textWidth, useAdvancedWrap: true },
+        wordWrap: { width: h.resultWidth, useAdvancedWrap: true },
       })
       .setOrigin(0.5, 0)
       .setDepth(HUD_DEPTH);
@@ -1099,14 +1118,6 @@ export class PlayScene extends Phaser.Scene {
     this.coinText.setText(`コイン ${this.coins}`);
     this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
     this.retryButton.setVisible(b.farming && !this.rebirthing);
-    const canRebirth = !this.rebirthing && canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor);
-    this.rebirthButton.setVisible(canRebirth);
-    if (canRebirth) {
-      const confirming = this.time.now - this.rebirthConfirmAt <= layout.rebirthButton.confirmMs;
-      const gems = gemsFor(metaCfg, this.runSummary(true)).total;
-      const label = confirming ? 'もう一度押すと\n転生' : `転生\n結晶 +${gems}`;
-      if (this.rebirthLabel.text !== label) this.rebirthLabel.setText(label);
-    }
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
     const prep = b.inPrep ? `準備 あと${b.prepLeft}回　` : '';
