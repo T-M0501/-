@@ -2,9 +2,29 @@
 // 保存の仕方（どこに置くか）は src/save/ にある。
 
 import { newMetaState, type MetaState } from '../meta/meta';
+import { MODES, type MachineState } from '../slot/machine';
+import type { BonusType } from '../slot/slot';
 import type { UpgradeLevels } from '../upgrade/upgrades';
 
-export const SAVE_VERSION = 1;
+/**
+ * 版の履歴
+ * 1: S7 の最初の形
+ * 2: 周の途中にスロットの内部状態（slot）、周の外に設定（settings）を追加
+ */
+export const SAVE_VERSION = 2;
+
+/** 転生しても消えない設定（音量は 0〜1） */
+export interface Settings {
+  sfx: number;
+  bgm: number;
+}
+
+/** 読み込むときに使う、データ側の決まり */
+export interface ParseOptions {
+  defaultSettings: Settings;
+  /** あり得るステージのID（知らないステージなら、スロットの状態は捨てる） */
+  stages: readonly string[];
+}
 
 /** 周の途中の状態（階層の途中の戦場は保存せず、階層の始めからやり直す） */
 export interface RunSave {
@@ -16,6 +36,8 @@ export interface RunSave {
   runStartFloor: number;
   midKills: number;
   bigKills: number;
+  /** スロットの内部状態（無ければ初期状態から） */
+  slot: MachineState | null;
 }
 
 export interface SaveData {
@@ -29,6 +51,7 @@ export interface SaveData {
   carry: number;
   /** 周の途中なら、その状態。零時質店にいるあいだは null */
   run: RunSave | null;
+  settings: Settings;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -61,7 +84,40 @@ function meta(v: unknown): MetaState {
   };
 }
 
-function run(v: unknown): RunSave | null {
+const BONUS: readonly BonusType[] = ['big', 'reg'];
+const bonusType = (v: unknown): BonusType | null => (BONUS.includes(v as BonusType) ? (v as BonusType) : null);
+
+function slot(v: unknown, stages: readonly string[]): MachineState | null {
+  if (!isObj(v)) return null;
+  const mode = MODES.find((m) => m === v.mode);
+  if (!mode || typeof v.stage !== 'string' || !stages.includes(v.stage)) return null;
+  let bonusGame: MachineState['bonusGame'] = null;
+  if (isObj(v.bonusGame)) {
+    const type = bonusType(v.bonusGame.type);
+    const left = int(v.bonusGame.spinsLeft, 0);
+    if (type && left > 0) bonusGame = { type, spinsLeft: left };
+  }
+  return {
+    mode,
+    stage: v.stage,
+    carried: bonusType(v.carried),
+    noticed: v.noticed === true,
+    preludeLeft: int(v.preludeLeft, 0),
+    preludeReal: v.preludeReal === true,
+    pendingNotice: v.pendingNotice === true,
+    gamesSinceBonus: int(v.gamesSinceBonus, 0),
+    bonusGame,
+  };
+}
+
+const vol = (v: unknown, def: number): number => Math.min(1, Math.max(0, num(v, def)));
+
+function settings(v: unknown, def: Settings): Settings {
+  if (!isObj(v)) return { ...def };
+  return { sfx: vol(v.sfx, def.sfx), bgm: vol(v.bgm, def.bgm) };
+}
+
+function run(v: unknown, stages: readonly string[]): RunSave | null {
   if (!isObj(v)) return null;
   const floor = int(v.floor, 1, 1);
   return {
@@ -73,6 +129,7 @@ function run(v: unknown): RunSave | null {
     runStartFloor: int(v.runStartFloor, 1, 1),
     midKills: int(v.midKills, 0),
     bigKills: int(v.bigKills, 0),
+    slot: slot(v.slot, stages),
   };
 }
 
@@ -80,18 +137,19 @@ function run(v: unknown): RunSave | null {
  * 保存されていたものを確かめて、SaveData にする。
  * 形が壊れている項目は初期値にする。読めないとき（無い、知らない版）は null
  */
-export function parseSave(raw: unknown): SaveData | null {
+export function parseSave(raw: unknown, opt: ParseOptions): SaveData | null {
   if (!isObj(raw)) return null;
   const version = num(raw.version, 0);
-  // TODO(仕様未定): 版が上がったら、ここで古い形から変換する
-  if (version !== SAVE_VERSION) return null;
+  // 版1は、足りない項目（slot、settings）を初期値で埋めて読む
+  if (version !== 1 && version !== SAVE_VERSION) return null;
   return {
     version: SAVE_VERSION,
     savedAt: num(raw.savedAt, 0),
     meta: meta(raw.meta),
     seen: Array.isArray(raw.seen) ? raw.seen.filter((x): x is string => typeof x === 'string') : [],
     carry: int(raw.carry, 0),
-    run: run(raw.run),
+    run: run(raw.run, opt.stages),
+    settings: settings(raw.settings, opt.defaultSettings),
   };
 }
 

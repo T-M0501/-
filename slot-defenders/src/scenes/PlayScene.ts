@@ -187,12 +187,15 @@ export class PlayScene extends Phaser.Scene {
       rareRoles,
       { big: 'big', reg: 'reg' },
     );
+    // セーブから再開したときは、モード・告知・天井までの回転・ボーナスの残りも戻す
+    if (resume?.run.slot) this.machine.restore(resume.run.slot);
     this.plan = null;
     this.lastReplay = false;
 
     this.createMachineAndReels();
     this.createHud();
     this.applyStage(this.machine.stage);
+    if (this.machine.noticed) this.setLamp(true);
     this.createButtons();
 
     // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
@@ -217,7 +220,6 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
-    if (resume?.run.farming) this.battle.resumeFarming();
     if (resume?.run.farming) this.battle.resumeFarming();
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
@@ -284,6 +286,7 @@ export class PlayScene extends Phaser.Scene {
       runStartFloor: this.runStartFloor,
       midKills: this.midKills,
       bigKills: this.bigKills,
+      slot: this.machine.snapshot(),
     };
   }
 
@@ -416,7 +419,7 @@ export class PlayScene extends Phaser.Scene {
     const make = (x: number, color: number, onTap: () => void, width = b.width) => {
       const bg = this.add.rectangle(x, b.y, width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
       const text = this.add
-        .text(x, b.y, '', { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+        .text(x, b.y, '', { fontFamily: FONT, fontSize: '34px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
         .setOrigin(0.5)
         .setDepth(HUD_DEPTH + 1);
       bg.setInteractive({ useHandCursor: true });
@@ -722,10 +725,9 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------- 強化 ----------
 
-  /** 強化の画面を開け閉めする。開いている間は、台詞の吹き出しを画面の下へ逃がす */
+  /** 強化の画面を開け閉めする（画面は台詞の吹き出しの下から始まるので、重ならない） */
   private setPanelOpen(open: boolean): void {
     this.upgradePanel.setOpen(open);
-    this.dialogue.moveTop(open ? layout.dialogue.panelOpenTop : layout.dialogue.top);
   }
 
   private buyUpgrade(def: UpgradeDef): void {

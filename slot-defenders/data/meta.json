@@ -10,12 +10,12 @@
   "expensiveCost": 40,
   "buySpree": 3,
   "upgrades": [
-    {"id": "m_all_units", "kind": "allUnits", "category": "unit", "name": "兵の型（全ユニット）", "baseCost": 3, "costGrowth": 1.5, "maxLevel": 30, "valuePerLevel": 0.1, "icon": "unit_infantry"},
-    {"id": "m_max_units", "kind": "maxUnits", "category": "count", "name": "鋳型の追加（最大ユニット数）", "baseCost": 10, "costGrowth": 2.2, "maxLevel": 5, "valuePerLevel": 1, "icon": "sym_gun"},
+    {"id": "m_all_units", "kind": "allUnits", "category": "unit", "name": "兵の型", "baseCost": 3, "costGrowth": 1.5, "maxLevel": 30, "valuePerLevel": 0.1, "icon": "unit_infantry"},
+    {"id": "m_max_units", "kind": "maxUnits", "category": "count", "name": "鋳型の追加", "baseCost": 10, "costGrowth": 2.2, "maxLevel": 5, "valuePerLevel": 1, "icon": "sym_gun"},
     {"id": "m_base_hp", "kind": "baseHp", "category": "count", "name": "釜の二重装甲", "baseCost": 2, "costGrowth": 1.45, "maxLevel": 30, "valuePerLevel": 50, "icon": "machine"},
-    {"id": "m_carry", "kind": "carryRate", "category": "loop", "name": "深いポケット（持ち越し）", "baseCost": 5, "costGrowth": 1.8, "maxLevel": 8, "valuePerLevel": 0.05, "icon": "sym_gear"},
-    {"id": "m_start_floor", "kind": "startFloor", "category": "loop", "name": "近道（開始階層）", "baseCost": 8, "costGrowth": 2, "maxLevel": 5, "valuePerLevel": 2, "icon": "sym_propeller"},
-    {"id": "m_ceiling", "kind": "ceiling", "category": "slot", "name": "安全弁の調律（天井）", "baseCost": 6, "costGrowth": 1.9, "maxLevel": 4, "valuePerLevel": 50, "icon": "sym_valve"},
-    {"id": "m_boiler", "kind": "idleHours", "category": "idle", "name": "大きなボイラー（放置の上限）", "baseCost": 4, "costGrowth": 1.7, "maxLevel": 8, "valuePerLevel": 1, "icon": "machine"}
+    {"id": "m_carry", "kind": "carryRate", "category": "loop", "name": "深いポケット", "baseCost": 5, "costGrowth": 1.8, "maxLevel": 8, "valuePerLevel": 0.05, "icon": "sym_gear"},
+    {"id": "m_start_floor", "kind": "startFloor", "category": "loop", "name": "近道", "baseCost": 8, "costGrowth": 2, "maxLevel": 5, "valuePerLevel": 2, "icon": "sym_propeller"},
+    {"id": "m_ceiling", "kind": "ceiling", "category": "slot", "name": "安全弁の調律", "baseCost": 6, "costGrowth": 1.9, "maxLevel": 4, "valuePerLevel": 50, "icon": "sym_valve"},
+    {"id": "m_boiler", "kind": "idleHours", "category": "idle", "name": "大きなボイラー", "baseCost": 4, "costGrowth": 1.7, "maxLevel": 8, "valuePerLevel": 1, "icon": "machine"}
   ]
 }
