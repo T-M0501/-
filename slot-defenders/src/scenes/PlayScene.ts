@@ -58,6 +58,7 @@ import { getBook, getMeta, getSettings, persist, setSettings, takeCarry, takeLoa
 import { clearSave } from '../save/store';
 import helpData from '../../data/help.json';
 import { MenuOverlay } from '../ui/MenuOverlay';
+import { ResultFx } from '../ui/ResultFx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 
@@ -79,6 +80,7 @@ const idleCfg = idleData as IdleConfig;
 const bossCfg = bossData as BossConfig;
 const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
 /** 図柄ID → ボスのリールを止める数（歯車など） */
+const symbolById = new Map(symbols.map((x) => [x.id, x]));
 const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
 
 const rarityCfg = rarityData as RarityConfig;
@@ -145,6 +147,7 @@ export class PlayScene extends Phaser.Scene {
   /** 転生に向かっている（時計の巻き戻し中） */
   private rebirthing = false;
   private menu!: MenuOverlay;
+  private fx!: ResultFx;
   /** メニューを開いて一時停止している */
   private paused = false;
   /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
@@ -272,6 +275,8 @@ export class PlayScene extends Phaser.Scene {
     this.book = getBook(this.registry);
     this.createRetryButton();
     this.createMenu();
+    this.fx = new ResultFx(this, layout.resultFx, FONT, HUD_DEPTH + 2, battleData.junkWall.junkPerWall);
+    this.fx.setJunk(this.battle.junk);
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -539,12 +544,14 @@ export class PlayScene extends Phaser.Scene {
     if (effect) this.playEffect(effect);
     this.say('firstSpin');
     let stopped = 0;
-    for (const reel of this.reels) {
+    this.reels.forEach((reel, i) => {
       reel.start(() => {
+        // 止まった列の窓が一瞬光る
+        for (const rect of this.cellRects[i]) this.fx.stopFlash(rect);
         stopped++;
         if (stopped === this.reels.length) this.onAllStopped();
       });
-    }
+    });
     if (this.auto) this.scheduleAutoStops();
     this.refreshButtons();
   }
@@ -623,6 +630,29 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
+    // 出目で何が起きたかを、光の玉で見せる
+    const cellCenter = (reel: number, row: number) => ({ x: this.cellRects[reel][row].centerX, y: this.cellRects[reel][row].centerY });
+    const hud = layout.hud;
+    const coinTarget = { x: hud.left + 60, y: hud.rowY + 20 };
+    let orb = 0;
+    for (const win of result.lineWins) {
+      const role = roleById.get(win.role);
+      if (role?.bonus) this.fx.showRole(`${role.name}！`, '#ffd34d');
+      else if (role && rareRoles.has(role.id)) this.fx.showRole(role.name, '#bfe4ff');
+      if (win.coins <= 0) continue;
+      const from = win.line >= 0 ? cellCenter(1, config.paylines[win.line][1]) : cellCenter(0, result.grid[0].indexOf(win.symbol));
+      this.fx.fly(from, coinTarget, 'coin', orb++);
+    }
+    const deployCells = result.grid.map((col) => col[config.deployRow]);
+    deployCells.forEach((id, reel) => {
+      if (symbolById.get(id)?.role === 'coin' && slotData.coinPerGearOnDeployRow > 0) this.fx.fly(cellCenter(reel, config.deployRow), coinTarget, 'coin', orb++);
+    });
+    if (result.junk > 0) {
+      deployCells.forEach((id, reel) => {
+        if (symbolById.get(id)?.role === 'junk') this.fx.fly(cellCenter(reel, config.deployRow), this.fx.junkTarget, 'junk', orb++, () => this.fx.setJunk(this.battle.junk));
+      });
+    }
+
     const deployed: string[] = [];
     const merged: string[] = [];
     let full = false;
@@ -636,6 +666,11 @@ export class PlayScene extends Phaser.Scene {
       );
       const name = unitById.get(sp.unit)?.name ?? sp.unit;
       const r = this.battle.deploy(sp.unit, rank);
+      if (r.kind === 'spawned' || r.kind === 'merged') {
+        const reel = deployCells.findIndex((id) => symbolById.get(id)?.unit === sp.unit);
+        const color = Number(rarityCfg.colors[r.fighter.tier] ?? layout.resultFx.colors.unit);
+        if (reel >= 0) this.fx.fly(cellCenter(reel, config.deployRow), layout.resultFx.unitTarget, rank >= 2 ? color : 'unit', orb++);
+      }
       if (r.kind === 'spawned') {
         deployed.push(`${name}★${rank}`);
         if (rank >= 3) this.say('firstRank3');
@@ -660,14 +695,23 @@ export class PlayScene extends Phaser.Scene {
     // 中段のガラクタが溜まると、ハズレが防壁を積む
     if (result.junk > 0) {
       this.battle.addJunk(result.junk);
-      lines.push(`ガラクタ ${this.battle.junk}/${battleData.junkWall.junkPerWall}`);
     }
     this.resultText.setText(lines.join('　'));
 
     // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
     const deployRow = result.grid.map((col) => col[config.deployRow]);
     const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
-    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) this.say('firstJam');
+    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) {
+      this.say('firstJam');
+      const boss = this.battle.boss;
+      if (boss) {
+        const w = this.field.toWorld(boss.x, boss.y);
+        const to = this.field.toScreen(w.x, w.y - 80);
+        deployCells.forEach((id, reel) => {
+          if ((bossJamBySymbol.get(id) ?? 0) > 0) this.fx.fly(cellCenter(reel, config.deployRow), to, 'jam', orb++);
+        });
+      }
+    }
 
     if (merged.length > 0) this.say('firstMerge');
     // 準備中なら、1回ぶん使う

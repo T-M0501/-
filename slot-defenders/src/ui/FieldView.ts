@@ -99,6 +99,11 @@ export class FieldView {
     };
   }
 
+  /** 戦場の位置を、画面（メインのカメラ）の位置にする */
+  toScreen(wx: number, wy: number): { x: number; y: number } {
+    return { x: wx - this.camera.scrollX + this.L.viewLeft, y: wy - this.camera.scrollY + this.L.viewTop };
+  }
+
   /** 戦場の絵の重なり順（手前ほど上） */
   depthOf(worldY: number): number {
     return worldY - this.L.worldOriginY;
