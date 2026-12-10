@@ -128,6 +128,8 @@ export class PlayScene extends Phaser.Scene {
   private spinning = false;
   /** 最後に回し始めた時刻（ウェイト：次に回せるまでの最短の間隔） */
   private lastSpinAt = -Infinity;
+  /** 前の回のリールが全部止まった時刻（次の回は afterStopMs あける） */
+  private lastStopAt = -Infinity;
   /** ウェイト中にレバーを叩いたとき、ウェイト明けに回す予約 */
   private spinQueued: Phaser.Time.TimerEvent | null = null;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
@@ -643,8 +645,9 @@ export class PlayScene extends Phaser.Scene {
   private spin(kind: 'summon' | 'normal' = 'normal'): void {
     if (this.spinning || this.rebirthing || this.reels.some((r) => !r.isIdle)) return;
     if (!this.battle.fighting) return;
-    // ウェイト：前の回から minGameIntervalMs たつまでは回らない（叩いておけば、明けたときに回る）
-    const wait = this.lastSpinAt + slotData.timing.minGameIntervalMs - this.time.now;
+    // ウェイト：前の回から minGameIntervalMs、止まってから afterStopMs たつまでは回らない（叩いておけば、明けたときに回る）
+    const t = slotData.timing;
+    const wait = Math.max(this.lastSpinAt + t.minGameIntervalMs, this.lastStopAt + (t.afterStopMs ?? 0)) - this.time.now;
     if (wait > 0) {
       if (kind === 'summon') this.summonQueued = true;
       if (!this.spinQueued) {
@@ -753,6 +756,7 @@ export class PlayScene extends Phaser.Scene {
   private onAllStopped(): void {
     this.clearStopTimers();
     this.spinning = false;
+    this.lastStopAt = this.time.now;
     this.forcedStops = null;
     const grid = gridFromStops(
       config.reels,
