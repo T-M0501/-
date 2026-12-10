@@ -4,13 +4,15 @@ import type Phaser from 'phaser';
 import dialogueData from '../../data/dialogue.json';
 import { DialogueBook, type DialogueLine } from '../systems/dialogue/dialogue';
 import { newMetaState, type MetaState } from '../systems/meta/meta';
-import { makeSave, type RunSave, type SaveData } from '../systems/save/save';
+import audioData from '../../data/audio.json';
+import { makeSave, type RunSave, type SaveData, type Settings } from '../systems/save/save';
 import { writeSave } from '../save/store';
 
 const META = 'meta';
 const BOOK = 'book';
 const CARRY = 'carryCoins';
 const LOADED_RUN = 'loadedRun';
+const SETTINGS = 'settings';
 
 export function getMeta(reg: Phaser.Data.DataManager): MetaState {
   return (reg.get(META) as MetaState | undefined) ?? newMetaState();
@@ -46,6 +48,7 @@ export function applyLoaded(reg: Phaser.Data.DataManager, save: SaveData): void 
   setMeta(reg, save.meta);
   getBook(reg).restoreSeen(save.seen);
   setCarry(reg, save.carry);
+  setSettings(reg, save.settings);
   if (save.run) reg.set(LOADED_RUN, { run: save.run, savedAt: save.savedAt });
 }
 
@@ -65,6 +68,16 @@ export function persist(reg: Phaser.Data.DataManager, run: RunSave | null): Prom
       seen: getBook(reg).seenIds,
       carry: (reg.get(CARRY) as number | undefined) ?? 0,
       run,
+      settings: getSettings(reg),
     }),
   );
+}
+
+/** 音量などの設定（転生しても消えない） */
+export function getSettings(reg: Phaser.Data.DataManager): Settings {
+  return (reg.get(SETTINGS) as Settings | undefined) ?? { ...audioData.defaults };
+}
+
+export function setSettings(reg: Phaser.Data.DataManager, s: Settings): void {
+  reg.set(SETTINGS, s);
 }

@@ -1,5 +1,5 @@
 {
-  "secondsPerFloor": 60,
+  "secondsPerFloor": 45,
   "efficiency": 0.5,
   "maxHours": 8,
   "minAwaySeconds": 60,

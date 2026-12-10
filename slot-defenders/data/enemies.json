@@ -1,13 +1,13 @@
 {
   "enemies": [
-    { "id": "rat", "name": "機械ネズミ", "image": "enemies/07_enemy_clockwork_rat.webp", "displayHeight": 56,
-      "hp": 18, "atk": 4, "range": 30, "attackIntervalMs": 600, "speed": 80, "splash": 0,
-      "aggroRange": 140, "coins": 1, "fromFloor": 1, "weight": 5 },
-    { "id": "wraith", "name": "機械の亡者", "image": "enemies/06_enemy_mech_wraith.webp", "displayHeight": 88,
-      "hp": 50, "atk": 8, "range": 36, "attackIntervalMs": 1000, "speed": 40, "splash": 0,
-      "aggroRange": 160, "coins": 3, "fromFloor": 1, "weight": 4 },
-    { "id": "raider", "name": "ドリル略奪者", "image": "enemies/08_enemy_drill_raider.webp", "displayHeight": 88,
-      "hp": 70, "atk": 12, "range": 40, "attackIntervalMs": 900, "speed": 35, "splash": 0,
-      "aggroRange": 180, "coins": 5, "fromFloor": 3, "weight": 3 }
+    { "id": "rat", "name": "機械ネズミ", "image": "enemies/44_enemy_clockwork_rat_side.webp", "faceRight": false, "displayHeight": 84,
+      "hp": 36, "atk": 6, "range": 30, "attackIntervalMs": 600, "speed": 80, "splash": 0,
+      "aggroRange": 140, "coins": 2, "fromFloor": 1, "weight": 5 },
+    { "id": "wraith", "name": "機械の亡者", "image": "enemies/45_enemy_mech_wraith_side.webp", "faceRight": false, "displayHeight": 132,
+      "hp": 100, "atk": 12, "range": 36, "attackIntervalMs": 1000, "speed": 40, "splash": 0,
+      "aggroRange": 160, "coins": 6, "fromFloor": 1, "weight": 4 },
+    { "id": "raider", "name": "ドリル略奪者", "image": "enemies/46_enemy_drill_raider_side.webp", "faceRight": false, "displayHeight": 132,
+      "hp": 140, "atk": 18, "range": 40, "attackIntervalMs": 900, "speed": 35, "splash": 0,
+      "aggroRange": 180, "coins": 10, "fromFloor": 3, "weight": 3 }
   ]
 }

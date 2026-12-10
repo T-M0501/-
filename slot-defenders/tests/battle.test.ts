@@ -43,7 +43,9 @@ describe('データの整合性', () => {
 describe('階層', () => {
   it('敵の数は階層とともに増え、上限で止まる', () => {
     expect(enemyCountForFloor(cfg, 1)).toBe(cfg.floor.enemyCountBase);
-    expect(enemyCountForFloor(cfg, 2)).toBe(cfg.floor.enemyCountBase + cfg.floor.enemyCountPerFloor);
+    // 1階層あたりの増え方は小数でもよい（切り捨てて数える）
+    expect(enemyCountForFloor(cfg, 3)).toBe(Math.floor(cfg.floor.enemyCountBase + cfg.floor.enemyCountPerFloor * 2));
+    expect(enemyCountForFloor(cfg, 5)).toBeGreaterThan(enemyCountForFloor(cfg, 1));
     expect(enemyCountForFloor(cfg, 9999)).toBe(cfg.floor.enemyCountMax);
   });
   it('階層が上がると敵が強くなる', () => {
@@ -121,5 +123,75 @@ describe('重なり防止', () => {
     c.y = a.y;
     run(b, 500);
     expect(Math.hypot(a.x - c.x, a.y - c.y)).toBeGreaterThan(cfg.minSpacing * 0.9);
+  });
+});
+
+describe('毎階層の準備', () => {
+  it('準備の回数を使い切るまで敵は出ず、使い切ると戦闘が始まる', () => {
+    const b = new Battle(cfg, units, enemies, createRng(3), 1);
+    b.enablePrep(3);
+    expect(b.inPrep).toBe(true);
+    run(b, 20000);
+    expect(b.fighters.some((f) => f.side === 'enemy')).toBe(false);
+    expect(b.usePrepSpin()).toBe(2);
+    expect(b.usePrepSpin()).toBe(1);
+    expect(b.usePrepSpin()).toBe(0);
+    expect(b.inPrep).toBe(false);
+    run(b, cfg.floor.startDelayMs + 3000);
+    expect(b.fighters.some((f) => f.side === 'enemy')).toBe(true);
+  });
+  it('次の階層の始めに兵は引き上げられる（防壁は残る）', () => {
+    const b = new Battle(cfg, units, enemies, createRng(4), 1);
+    b.enablePrep(1);
+    b.deploy('spider_tank', 3);
+    b.addJunk(cfg.junkWall.junkPerWall);
+    b.startFloor(2);
+    expect(b.inPrep).toBe(true);
+    expect(b.allyCount).toBe(0);
+    expect(b.wall).not.toBeNull();
+  });
+  it('準備中は prepChance、戦闘中は battleChance の確率で兵が出る', () => {
+    const d = cfg.deploy!;
+    const count = (prep: boolean) => {
+      let n = 0;
+      for (let seed = 0; seed < 400; seed++) {
+        const b = new Battle(cfg, units, enemies, createRng(seed), 1);
+        if (prep) b.enablePrep(3);
+        if (b.deploy('infantry', 1).kind === 'spawned') n++;
+      }
+      return n / 400;
+    };
+    expect(count(true)).toBeCloseTo(d.prepChance, 1);
+    expect(count(false)).toBeCloseTo(d.battleChance, 1);
+  });
+  it('満員なら、同じ種類でいちばん格の低い兵を格上げする', () => {
+    const b = new Battle(cfg, units, enemies, createRng(5), 1);
+    b.enablePrep(3);
+    const first = b.deploy('infantry', 1);
+    for (let i = 1; i < b.maxUnits; i++) b.deploy('drone', 1);
+    expect(b.allyCount).toBe(b.maxUnits);
+    const before = first.kind === 'spawned' ? first.fighter.atk : 0;
+    const r = b.deploy('infantry', 1);
+    expect(r.kind).toBe('merged');
+    if (r.kind === 'merged') {
+      expect(r.fighter.tier).toBe(2);
+      expect(r.fighter.atk).toBeGreaterThanOrEqual(before);
+      expect(r.fighter.hp).toBe(r.fighter.maxHp);
+    }
+    expect(b.allyCount).toBe(b.maxUnits);
+    // 重ねられる兵がいなければ full
+    expect(b.deploy('heavy_mech', 1).kind).toBe('full');
+  });
+  it('戦闘中、味方は待機線より前へ進む', () => {
+    const b = new Battle(cfg, units, enemies, createRng(6), 1);
+    b.enablePrep(1);
+    const r = b.deploy('heavy_mech', 1);
+    run(b, 8000);
+    const f = r.kind === 'spawned' ? r.fighter : null;
+    expect(f).not.toBeNull();
+    const waiting = f!.y;
+    b.usePrepSpin();
+    run(b, cfg.floor.startDelayMs + 2000);
+    expect(f!.y).toBeLessThan(waiting);
   });
 });

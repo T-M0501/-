@@ -1,7 +1,7 @@
 // コインで買う強化（その周の中だけ有効）。Phaserに依存しない。
 // 転生すると、レベルは0に戻る（コインの一部だけが朝に残る。src/systems/meta/）
 
-export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed';
+export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed' | 'rankChance' | 'prepSpins';
 
 /** 値段の決まり（コインの強化と、結晶の永久強化で共通） */
 export interface Priced {
@@ -21,6 +21,8 @@ export interface UpgradeDef extends Priced {
    * maxUnits: 1レベルごとの最大ユニット数の増加
    * baseHp: 1レベルごとの拠点の最大体力の増加
    * autoSpeed: 1レベルごとにオートの待ち時間に掛ける倍率（0.9 = 10%短く）
+   * rankChance: 1レベルごとの、兵のランクがもう1つ上がる確率（0.04 = +4%）
+   * prepSpins: 1レベルごとの、毎階層の準備で回せる回数の増加
    */
   valuePerLevel: number;
 }
@@ -35,6 +37,10 @@ export interface Modifiers {
   baseHpBonus: number;
   /** オートの待ち時間に掛ける倍率 */
   autoTimeMult: number;
+  /** 兵のランクがもう1つ上がる確率 */
+  rankChance: number;
+  /** 毎階層の準備で回せる回数の増加 */
+  prepSpinsBonus: number;
 }
 
 export function levelOf(levels: UpgradeLevels, id: string): number {
@@ -66,9 +72,10 @@ export function buy(
 }
 
 export function computeModifiers(defs: readonly UpgradeDef[], levels: UpgradeLevels): Modifiers {
-  const m: Modifiers = { unitMult: {}, maxUnitsBonus: 0, baseHpBonus: 0, autoTimeMult: 1 };
+  const m: Modifiers = { unitMult: {}, maxUnitsBonus: 0, baseHpBonus: 0, autoTimeMult: 1, rankChance: 0, prepSpinsBonus: 0 };
   for (const def of defs) {
-    const lv = levelOf(levels, def.id);
+    // 古いセーブで上限を超えたレベルがあっても、今の上限までとして扱う
+    const lv = Math.min(levelOf(levels, def.id), def.maxLevel);
     switch (def.kind) {
       case 'unitLevel':
         if (def.unit) m.unitMult[def.unit] = (m.unitMult[def.unit] ?? 1) + def.valuePerLevel * lv;
@@ -81,6 +88,12 @@ export function computeModifiers(defs: readonly UpgradeDef[], levels: UpgradeLev
         break;
       case 'autoSpeed':
         m.autoTimeMult *= Math.pow(def.valuePerLevel, lv);
+        break;
+      case 'rankChance':
+        m.rankChance += def.valuePerLevel * lv;
+        break;
+      case 'prepSpins':
+        m.prepSpinsBonus += def.valuePerLevel * lv;
         break;
     }
   }
@@ -98,5 +111,9 @@ export function describeEffect(def: UpgradeDef, level: number): string {
       return `最大体力 +${def.valuePerLevel * level}`;
     case 'autoSpeed':
       return `待ち時間 -${Math.round((1 - Math.pow(def.valuePerLevel, level)) * 100)}%`;
+    case 'rankChance':
+      return `ランクが上がる確率 +${Math.round(def.valuePerLevel * level * 100)}%`;
+    case 'prepSpins':
+      return `準備の回数 +${def.valuePerLevel * level}`;
   }
 }

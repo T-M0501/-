@@ -9,6 +9,8 @@ import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import upgradeData from '../../data/upgrades.json';
+import rarityData from '../../data/rarity.json';
+import { rankFor, type RarityConfig } from '../systems/rarity/rarity';
 import metaData from '../../data/meta.json';
 import idleData from '../../data/idle.json';
 import {
@@ -48,10 +50,16 @@ import {
 } from '../systems/slot/slot';
 import { buy, canBuy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
 import { BattleView } from '../ui/BattleView';
+import { FieldView, type FieldFx } from '../ui/FieldView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
-import { getBook, getMeta, persist, takeCarry, takeLoadedRun } from './session';
+import { getBook, getMeta, getSettings, persist, setSettings, takeCarry, takeLoadedRun } from './session';
+import { clearSave } from '../save/store';
+import helpData from '../../data/help.json';
+import { MenuOverlay } from '../ui/MenuOverlay';
+import { ResultFx } from '../ui/ResultFx';
+import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 
@@ -73,8 +81,10 @@ const idleCfg = idleData as IdleConfig;
 const bossCfg = bossData as BossConfig;
 const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
 /** 図柄ID → ボスのリールを止める数（歯車など） */
+const symbolById = new Map(symbols.map((x) => [x.id, x]));
 const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
 
+const rarityCfg = rarityData as RarityConfig;
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const HUD_DEPTH = layout.battleView.depthHud;
 
@@ -83,12 +93,17 @@ export class PlayScene extends Phaser.Scene {
   private reels: ReelView[] = [];
   private battle!: Battle;
   private battleView!: BattleView;
+  private field!: FieldView;
   private coins = 0;
   private levels: UpgradeLevels = {};
   private modifiers: Modifiers = computeModifiers(upgradeDefs, {});
   private upgradePanel!: UpgradePanel<UpgradeDef & { icon: string }>;
   private auto = false;
   private spinning = false;
+  /** 最後に回し始めた時刻（ウェイト：次に回せるまでの最短の間隔） */
+  private lastSpinAt = -Infinity;
+  /** ウェイト中にレバーを叩いたとき、ウェイト明けに回す予約 */
+  private spinQueued: Phaser.Time.TimerEvent | null = null;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
   private stopTimers: Phaser.Time.TimerEvent[] = [];
   private coinText!: Phaser.GameObjects.Text;
@@ -132,10 +147,11 @@ export class PlayScene extends Phaser.Scene {
   private bigKills = 0;
   /** 転生に向かっている（時計の巻き戻し中） */
   private rebirthing = false;
-  private rebirthButton!: Phaser.GameObjects.Container;
-  private rebirthLabel!: Phaser.GameObjects.Text;
+  private menu!: MenuOverlay;
+  private fx!: ResultFx;
+  /** メニューを開いて一時停止している */
+  private paused = false;
   /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
-  private rebirthConfirmAt = -Infinity;
   /** ブラウザが裏に回った時刻（戻ったときに放置の収入を出す） */
   private hiddenAt: number | null = null;
 
@@ -168,7 +184,6 @@ export class PlayScene extends Phaser.Scene {
     this.manualStop = false;
     this.decided = [];
     this.rebirthing = false;
-    this.rebirthConfirmAt = -Infinity;
     this.midKills = 0;
     this.bigKills = 0;
     this.reels = [];
@@ -176,23 +191,28 @@ export class PlayScene extends Phaser.Scene {
     this.spinCount = 0;
     this.bossIds = new Map();
 
-    const W = layout.gameWidth;
     const H = layout.gameHeight;
-    const bg = this.add.image(W / 2, H / 2, 'bg');
-    bg.setScale(Math.max(W / bg.width, H / bg.height));
+    // 背景はスロット台の列だけに敷く（右は戦場のカメラが写す）
+    const bg = this.add.image(layout.machine.columnWidth / 2, H / 2, 'bg');
     this.bg = bg;
+    this.fitBg();
     this.machine = new SlotMachine(
       { ...lotteryCfg, ceilingSpins: ceilingFor(metaCfg, lotteryCfg.ceilingSpins, this.meta) },
       bonusDefs,
       rareRoles,
       { big: 'big', reg: 'reg' },
     );
+    // セーブから再開したときは、モード・告知・天井までの回転・ボーナスの残りも戻す
+    if (resume?.run.slot) this.machine.restore(resume.run.slot);
     this.plan = null;
     this.lastReplay = false;
 
     this.createMachineAndReels();
     this.createHud();
+    // 横向きの戦場（専用のカメラで写す。メインのカメラの背景は戦場の下だけに切る）
+    this.field = new FieldView(this, layout.field, battleData.field, FONT, HUD_DEPTH);
     this.applyStage(this.machine.stage);
+    if (this.machine.noticed) this.setLamp(true);
     this.createButtons();
 
     // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
@@ -217,7 +237,9 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
-    if (resume?.run.farming) this.battle.resumeFarming();
+    // 毎階層の準備：数回まわして兵をそろえてから、敵が来る（強化で回数が増える）
+    this.battle.enablePrep(battleData.prep.spins + this.modifiers.prepSpinsBonus);
+    this.battle.setMaxTier(this.maxRank);
     if (resume?.run.farming) this.battle.resumeFarming();
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
@@ -233,7 +255,15 @@ export class PlayScene extends Phaser.Scene {
       bossBarWidth: layout.battleView.bossBarWidth,
       bossReelSize: layout.battleView.bossReelSize,
       wallBarWidth: layout.battleView.wallBarWidth,
-    });
+      wallSpan: layout.battleView.wallSpan,
+      motion: layout.battleView.motion,
+      rankColor: (rank) => Number(rarityCfg.colors[rank] ?? '0xffffff'),
+      topRank: rarityCfg.names.length - 1,
+      faceRight: (side, kind) =>
+        ((side === 'ally' ? unitById.get(kind) : (enemyById.get(kind) ?? bossById.get(kind))) as { faceRight?: boolean } | undefined)
+          ?.faceRight,
+    }, this.field);
+    this.field.lookAtBase(1500);
 
     const dl = layout.dialogue;
     this.dialogue = new DialogueBox(this, {
@@ -245,7 +275,14 @@ export class PlayScene extends Phaser.Scene {
     });
     this.book = getBook(this.registry);
     this.createRetryButton();
-    this.createRebirthButton();
+    this.createMenu();
+    this.fx = new ResultFx(this, layout.resultFx, FONT, HUD_DEPTH + 2, battleData.junkWall.junkPerWall);
+    this.fx.setJunk(this.battle.junk);
+    // 音：最初のタップで鳴らせるようにし、BGM を始める
+    sfx.setVolume(getSettings(this.registry));
+    sfx.unlockOn(this.input);
+    sfx.setBgmMode(this.machine.inBonus ? 'bonus' : 'normal');
+    sfx.startBgm();
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -254,7 +291,7 @@ export class PlayScene extends Phaser.Scene {
       FONT,
       HUD_DEPTH + 20,
       (def) => this.buyUpgrade(def),
-      () => this.upgradePanel.setOpen(false),
+      () => this.setPanelOpen(false),
     );
 
     // シーンを始め直しても、毎フレームの処理が二重にならないよう、終わるときに外す
@@ -284,6 +321,7 @@ export class PlayScene extends Phaser.Scene {
       runStartFloor: this.runStartFloor,
       midKills: this.midKills,
       bigKills: this.bigKills,
+      slot: this.machine.snapshot(),
     };
   }
 
@@ -336,14 +374,18 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private tick(_t: number, dt: number): void {
+    this.menu.update(this.time.now);
+    if (this.paused) return;
     // タブの切り替え直後などに、一度に大きく進みすぎないようにする
     const step = Math.min(dt, 100);
     for (const r of this.reels) r.update(step);
     // 転生に向かっている間は、戦場を止める
     const events = this.rebirthing ? [] : this.battle.step(step);
     this.handleBattleEvents(events);
+    this.playBattleSounds(events);
     this.battleView.sync(this.battle.fighters, step);
     this.battleView.playEvents(events);
+    this.field.update(this.frontX());
     this.updateHud();
     this.upgradePanel.refresh(this.levels, this.coins);
     this.dialogue.update(step);
@@ -352,6 +394,11 @@ export class PlayScene extends Phaser.Scene {
     }
     const b = this.battle;
     if (b.state === 'fighting' && b.baseHp < b.maxBaseHp * 0.25) this.say('baseLow');
+  }
+
+  /** 出せる兵の最高ランク（永久強化「試作の許可」で上がる） */
+  private get maxRank(): number {
+    return Math.min(rarityCfg.names.length - 1, rarityCfg.baseMaxRank + this.meta.maxRankBonus);
   }
 
   /** その周のコインの強化と、永久強化を合わせた効果 */
@@ -369,6 +416,9 @@ export class PlayScene extends Phaser.Scene {
   private createMachineAndReels(): void {
     const m = layout.machine;
     const machine = this.add.image(m.x, m.y, 'machine').setOrigin(0.5, 0).setScale(m.scale);
+    // 画面を戦場に広く使うため、台はリールの枠と計器だけを見せる（レバーや台座は切る）
+    const [cx, cy, cw, ch] = m.crop;
+    machine.setCrop(cx, cy, cw, ch);
     const toX = (px: number) => m.x + (px - machine.width / 2) * m.scale;
     const toY = (py: number) => m.y + py * m.scale;
 
@@ -392,8 +442,10 @@ export class PlayScene extends Phaser.Scene {
       this.cellRects.push(rows.map((row) => new Phaser.Geom.Rectangle(left, row.top, cellW, row.bottom - row.top)));
 
       // 列をタップするとそのリールを止める（目押し）
+      // 指で押しやすいよう、押せる範囲は図柄の枠より少し広くする
+      const pad = m.zonePad;
       const zone = this.add
-        .zone(left, rows[0].top, cellW, rows[2].bottom - rows[0].top)
+        .zone(left - pad, rows[0].top - pad, cellW + 2 * pad, rows[2].bottom - rows[0].top + 2 * pad)
         .setOrigin(0, 0)
         .setInteractive();
       zone.on('pointerdown', () => {
@@ -403,20 +455,14 @@ export class PlayScene extends Phaser.Scene {
       });
     });
 
-    // レバー（スロット台の左側）をタップしても回せる
-    const lever = this.add
-      .zone(toX(20), toY(260), 120 * m.scale, 400 * m.scale)
-      .setOrigin(0, 0)
-      .setInteractive();
-    lever.on('pointerdown', () => this.onSpinButton());
   }
 
   private createButtons(): void {
     const b = layout.buttons;
-    const make = (x: number, color: number, onTap: () => void, width = b.width) => {
-      const bg = this.add.rectangle(x, b.y, width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
+    const make = (x: number, color: number, onTap: () => void, width = b.width, y = b.y, height = b.height) => {
+      const bg = this.add.rectangle(x, y, width, height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
       const text = this.add
-        .text(x, b.y, '', { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+        .text(x, y, '', { fontFamily: FONT, fontSize: `${b.fontSize}px`, color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
         .setOrigin(0.5)
         .setDepth(HUD_DEPTH + 1);
       bg.setInteractive({ useHandCursor: true });
@@ -426,12 +472,12 @@ export class PlayScene extends Phaser.Scene {
     const auto = make(b.autoX, 0x2b2620, () => this.toggleAuto());
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
-    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
+    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton(), b.spinWidth, b.spinY, b.spinHeight).text;
     const up = make(
       b.upgradeX,
       0x3a2f24,
       () => {
-        this.upgradePanel.setOpen(!this.upgradePanel.isOpen);
+        this.setPanelOpen(!this.upgradePanel.isOpen);
         if (this.upgradePanel.isOpen) this.say('upgradeOpened');
       },
       b.upgradeWidth,
@@ -443,7 +489,7 @@ export class PlayScene extends Phaser.Scene {
   private refreshButtons(): void {
     this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
     this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
-    this.spinLabel.setText(this.spinning ? 'ストップ' : 'スピン');
+    this.spinLabel.setText(this.spinning ? 'ストップ' : this.spinQueued ? '待機…' : 'スピン');
   }
 
   private toggleAuto(): void {
@@ -474,6 +520,20 @@ export class PlayScene extends Phaser.Scene {
   /** manual：手で回した（釜が張りきって、演出が起きやすい） */
   private spin(manual = false): void {
     if (this.spinning || this.reels.some((r) => !r.isIdle)) return;
+    // ウェイト：前の回から minGameIntervalMs たつまでは回らない（叩いておけば、明けたときに回る）
+    const wait = this.lastSpinAt + slotData.timing.minGameIntervalMs - this.time.now;
+    if (wait > 0) {
+      if (!this.spinQueued) {
+        this.spinQueued = this.time.delayedCall(wait, () => {
+          this.spinQueued = null;
+          this.spin(manual);
+        });
+      }
+      this.refreshButtons();
+      return;
+    }
+    this.lastSpinAt = this.time.now;
+    sfx.play('lever');
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
@@ -492,12 +552,15 @@ export class PlayScene extends Phaser.Scene {
     if (effect) this.playEffect(effect);
     this.say('firstSpin');
     let stopped = 0;
-    for (const reel of this.reels) {
+    this.reels.forEach((reel, i) => {
       reel.start(() => {
+        // 止まった列の窓が一瞬光る
+        for (const rect of this.cellRects[i]) this.fx.stopFlash(rect);
+        sfx.play('reelStop', i * 2);
         stopped++;
         if (stopped === this.reels.length) this.onAllStopped();
       });
-    }
+    });
     if (this.auto) this.scheduleAutoStops();
     this.refreshButtons();
   }
@@ -546,7 +609,7 @@ export class PlayScene extends Phaser.Scene {
     );
     const bonusGame = this.machine.bonusGame;
     const result = evaluate(grid, config, symbols);
-    this.applyResult(result, bonusGame ? bonusDefs[bonusGame.type] : null);
+    this.applyResult(result, bonusGame ? bonusDefs[bonusGame.type] : null, bonusGame?.type ?? null);
     this.handleMachineEvents(this.machine.endSpin(this.rng, result.bonus));
     this.lastReplay = result.replay;
     this.refreshButtons();
@@ -560,7 +623,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /** bonus：ボーナス中ならその設定（コインの倍率と、兵の格上げ） */
-  private applyResult(result: SpinResult, bonus: BonusDef | null): void {
+  private applyResult(result: SpinResult, bonus: BonusDef | null, bonusType: string | null): void {
     const coins = result.coins * (bonus?.coinMult ?? 1);
     this.coins += coins;
 
@@ -576,13 +639,62 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
+    // 出目で何が起きたかを、光の玉で見せる
+    const cellCenter = (reel: number, row: number) => ({ x: this.cellRects[reel][row].centerX, y: this.cellRects[reel][row].centerY });
+    const hud = layout.hud;
+    const coinTarget = { x: hud.left + 60, y: hud.rowY + 20 };
+    let orb = 0;
+    for (const win of result.lineWins) {
+      const role = roleById.get(win.role);
+      if (role?.bonus) {
+        this.fx.showRole(`${role.name}！`, '#ffd34d');
+        sfx.play('bonus');
+      } else if (role && rareRoles.has(role.id)) {
+        this.fx.showRole(role.name, '#bfe4ff');
+        sfx.play('rare');
+      }
+      if (win.coins <= 0) continue;
+      const from = win.line >= 0 ? cellCenter(1, config.paylines[win.line][1]) : cellCenter(0, result.grid[0].indexOf(win.symbol));
+      this.fx.fly(from, coinTarget, 'coin', orb++);
+    }
+    if (coins > 0) sfx.play(result.lineWins.some((w) => w.coins > 0) ? 'win' : 'coin');
+    const deployCells = result.grid.map((col) => col[config.deployRow]);
+    deployCells.forEach((id, reel) => {
+      if (symbolById.get(id)?.role === 'coin' && slotData.coinPerGearOnDeployRow > 0) this.fx.fly(cellCenter(reel, config.deployRow), coinTarget, 'coin', orb++);
+    });
+    if (result.junk > 0) {
+      deployCells.forEach((id, reel) => {
+        if (symbolById.get(id)?.role === 'junk') this.fx.fly(cellCenter(reel, config.deployRow), this.fx.junkTarget, 'junk', orb++, () => this.fx.setJunk(this.battle.junk));
+      });
+    }
+
     const deployed: string[] = [];
+    const merged: string[] = [];
     let full = false;
+    let missed = 0;
     for (const sp of result.spawns) {
-      const s = { ...sp, tier: Math.min(3, sp.tier + (bonus?.tierBonus ?? 0)) };
-      if (this.battle.spawnUnit(s.unit, s.tier)) {
-        const tier = unitData.tierNames[s.tier] ?? '';
-        deployed.push(`${unitById.get(s.unit)?.name ?? s.unit}${tier ? `（${tier}）` : ''}`);
+      // ランク（レア度）は、内部抽選の役・ボーナス中か・中段にそろった数で決まる
+      const rank = rankFor(
+        rarityCfg,
+        { role: result.bonus ?? this.plan?.small ?? null, bonusGame: bonusType, count: sp.tier, maxRank: this.maxRank, upChance: this.modifiers.rankChance },
+        this.rng,
+      );
+      const name = unitById.get(sp.unit)?.name ?? sp.unit;
+      const r = this.battle.deploy(sp.unit, rank);
+      if (r.kind === 'spawned' || r.kind === 'merged') {
+        sfx.play(r.fighter.tier >= rarityCfg.names.length - 1 ? 'proto' : r.kind === 'merged' ? 'merge' : 'spawn');
+        const reel = deployCells.findIndex((id) => symbolById.get(id)?.unit === sp.unit);
+        const color = Number(rarityCfg.colors[r.fighter.tier] ?? layout.resultFx.colors.unit);
+        if (reel >= 0) this.fx.fly(cellCenter(reel, config.deployRow), layout.resultFx.unitTarget, rank >= 2 ? color : 'unit', orb++);
+      }
+      if (r.kind === 'spawned') {
+        deployed.push(`${name}★${rank}`);
+        if (rank >= 3) this.say('firstRank3');
+        if (rank >= 4) this.say('firstProto');
+      } else if (r.kind === 'merged') {
+        merged.push(`${name}→★${r.fighter.tier}`);
+      } else if (r.kind === 'missed') {
+        missed++;
       } else {
         full = true;
       }
@@ -592,23 +704,43 @@ export class PlayScene extends Phaser.Scene {
     const roleNames = result.lineWins.filter((w) => !roleById.get(w.role)?.bonus).map((w) => roleById.get(w.role)?.name ?? w.role);
     if (roleNames.length > 0) lines.push(`【${[...new Set(roleNames)].join('・')}】`);
     if (deployed.length > 0) lines.push('出撃：' + deployed.join('・'));
-    if (full) lines.push('ユニットが満員で出撃できない');
+    if (merged.length > 0) lines.push('格上げ：' + merged.join('・'));
+    if (missed > 0 && deployed.length + merged.length === 0) lines.push('兵は鋳られなかった（戦闘中は出にくい）');
+    if (full) lines.push('満員で、重ねられる兵もいない');
     if (coins > 0) lines.push(`+${coins} コイン`);
     // 中段のガラクタが溜まると、ハズレが防壁を積む
     if (result.junk > 0) {
       this.battle.addJunk(result.junk);
-      lines.push(`ガラクタ ${this.battle.junk}/${battleData.junkWall.junkPerWall}`);
     }
-    this.resultText.setText(lines.join('\n'));
+    this.resultText.setText(lines.join('　'));
 
     // 目押しで中段に出した歯車で、ボスのリールを止める（オートで止めた回は効かない）
     const deployRow = result.grid.map((col) => col[config.deployRow]);
     const jam = deployRow.reduce((n, id) => n + (bossJamBySymbol.get(id) ?? 0), 0);
-    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) this.say('firstJam');
+    if (jam > 0 && this.manualStop && this.battle.jamBoss(jam) > 0) {
+      this.say('firstJam');
+      sfx.play('jam');
+      const boss = this.battle.boss;
+      if (boss) {
+        const w = this.field.toWorld(boss.x, boss.y);
+        const to = this.field.toScreen(w.x, w.y - 80);
+        deployCells.forEach((id, reel) => {
+          if ((bossJamBySymbol.get(id) ?? 0) > 0) this.fx.fly(cellCenter(reel, config.deployRow), to, 'jam', orb++);
+        });
+      }
+    }
 
+    if (merged.length > 0) this.say('firstMerge');
+    // 準備中なら、1回ぶん使う
+    if (this.battle.inPrep) {
+      const left = this.battle.usePrepSpin();
+      if (left > 0) lines.push(`準備 あと ${left} 回`);
+      this.resultText.setText(lines.join('　'));
+    }
     if (result.spawns.length > 0) this.say('firstSpawn');
     if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
     if (result.spawns.some((x) => x.tier >= 3)) this.say('firstTriple');
+    if (deployed.length > 0 && this.maxRank < rarityCfg.names.length - 1 && this.spinCount >= 12) this.say('rankLocked');
     if (result.junk > 0) this.say('firstJunk');
     if (this.spinCount >= 3 && !this.auto) this.say('autoHint');
   }
@@ -622,6 +754,9 @@ export class PlayScene extends Phaser.Scene {
 
   private handleMachineEvents(events: readonly MachineEvent[]): void {
     for (const e of events) {
+      if (e.type === 'notice') sfx.play('notice');
+      if (e.type === 'bonusStart') sfx.setBgmMode('bonus');
+      if (e.type === 'bonusEnd') sfx.setBgmMode('normal');
       switch (e.type) {
         case 'stage':
           this.applyStage(e.stage);
@@ -698,6 +833,34 @@ export class PlayScene extends Phaser.Scene {
     });
   }
 
+  /** カメラで追う位置：味方の先頭と、いちばん近い敵の間（離れているときは味方の先頭を左に残す。どちらもいなければ拠点） */
+  private frontX(): number | null {
+    let ally = -Infinity;
+    let enemy = Infinity;
+    for (const f of this.battle.fighters) {
+      if (f.wall) continue;
+      const x = this.field.toWorld(f.x, f.y).x;
+      if (f.side === 'ally') ally = Math.max(ally, x);
+      else enemy = Math.min(enemy, x);
+    }
+    // 味方の先頭が画面の左に残る範囲で、敵のほうを見せる
+    const reach = this.field.viewWidth / 2 - layout.field.follow.leadPx;
+    if (enemy === Infinity) return ally === -Infinity ? null : ally;
+    if (ally === -Infinity) return enemy + reach;
+    return Math.min((ally + enemy) / 2, ally + reach);
+  }
+
+  /** 背景を、スロット台の列いっぱいに合わせる（はみ出した所は切る） */
+  private fitBg(): void {
+    const cw = layout.machine.columnWidth;
+    const H = layout.gameHeight;
+    const s = Math.max(cw / this.bg.width, H / this.bg.height);
+    this.bg.setScale(s);
+    const vw = cw / s;
+    const vh = H / s;
+    this.bg.setCrop((this.bg.width - vw) / 2, (this.bg.height - vh) / 2, vw, vh);
+  }
+
   /** ステージを変える。背景の絵がまだ無いステージは、今の背景に色をかけて代わりにする */
   private applyStage(stage: string): void {
     const def = stageDefs[stage];
@@ -705,13 +868,13 @@ export class PlayScene extends Phaser.Scene {
     const key = def.image ? `stage_${stage}` : 'bg';
     if (this.bg.texture.key !== key && this.textures.exists(key)) {
       this.bg.setTexture(key);
-      // 絵ごとに大きさが違うので、画面いっぱいに合わせ直す
-      const W = layout.gameWidth;
-      const H = layout.gameHeight;
-      this.bg.setScale(Math.max(W / this.bg.width, H / this.bg.height));
+      // 絵ごとに大きさが違うので、合わせ直す
+      this.fitBg();
     }
     if (def.image) this.bg.clearTint();
     else this.bg.setTint(Number(def.tint));
+    // 戦場の霧と光も、ステージに合わせる
+    this.field.setStage((def as { field?: FieldFx }).field, stage, Number(def.tint));
   }
 
   private setLamp(on: boolean): void {
@@ -722,17 +885,79 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------- 強化 ----------
 
+  /** 強化の画面を開け閉めする（画面は台詞の吹き出しの下から始まるので、重ならない） */
+  private setPanelOpen(open: boolean): void {
+    this.upgradePanel.setOpen(open);
+  }
+
   private buyUpgrade(def: UpgradeDef): void {
     const r = buy(def, this.levels, this.coins);
     if (!r) return;
+    sfx.play('buy');
     this.levels = r.levels;
     this.coins = r.coins;
     this.modifiers = this.currentModifiers();
     this.battle.setModifiers(this.modifiers);
+    this.battle.setPrepSpins(battleData.prep.spins + this.modifiers.prepSpinsBonus);
     this.say('firstUpgrade');
   }
 
   // ---------- 戦闘 ----------
+
+  /** 戦闘の音（同じ音の連打は Mixer が間引く） */
+  private playBattleSounds(events: readonly BattleEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'attack': {
+          if (e.side === 'enemy') {
+            sfx.play('enemyHit');
+            break;
+          }
+          const f = this.battle.fighters.find((x) => x.id === e.id);
+          sfx.play(f?.kind === 'tesla' ? 'zap' : f && f.range < layout.battleView.motion.meleeRange ? 'melee' : 'shot');
+          break;
+        }
+        case 'death':
+          sfx.play('death');
+          break;
+        case 'baseHit':
+          sfx.play('baseHit');
+          break;
+        case 'floorStart':
+          sfx.play('floorStart');
+          break;
+        case 'prepEnd':
+          sfx.play('prepEnd');
+          break;
+        case 'floorClear':
+          sfx.play('floorClear');
+          break;
+        case 'defeat':
+          sfx.play('defeat');
+          break;
+        case 'bossSpawn':
+          sfx.play('bossSpawn');
+          break;
+        case 'bossSpinStart':
+          sfx.play('bossReel');
+          break;
+        case 'bossSpecial':
+          sfx.play('bossSpecial');
+          break;
+        case 'strike':
+          sfx.play('strike');
+          break;
+        case 'heal':
+          sfx.play('heal');
+          break;
+        case 'wallBuilt':
+          sfx.play('wall');
+          break;
+        default:
+          break;
+      }
+    }
+  }
 
   private handleBattleEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
@@ -758,7 +983,7 @@ export class PlayScene extends Phaser.Scene {
           break;
         }
         case 'baseHit':
-          this.cameras.main.shake(80, 0.004);
+          this.field.camera.shake(80, 0.004);
           this.say('firstBaseHit');
           break;
         case 'floorStart': {
@@ -771,6 +996,13 @@ export class PlayScene extends Phaser.Scene {
           if (type === 'big') this.say('bigBossStart');
           break;
         }
+        case 'prepStart':
+          this.say('prepStart');
+          break;
+        case 'prepEnd':
+          this.showBanner('敵襲！', '#ff9a7a');
+          this.say('prepEnd');
+          break;
         case 'floorClear':
           this.showBanner(`階層 ${e.floor} クリア`, '#f5c96a');
           if (e.floor === 1) this.say('floorClear1');
@@ -827,11 +1059,11 @@ export class PlayScene extends Phaser.Scene {
   private createRetryButton(): void {
     const r = layout.retryButton;
     const bg = this.add
-      .rectangle(0, 0, r.width, r.height, 0x6a1f14, 0.95)
-      .setStrokeStyle(3, 0xffb070)
+      .rectangle(0, 0, r.width, r.height, 0x2a1a14, 0.85)
+      .setStrokeStyle(2, 0xd98a61)
       .setInteractive({ useHandCursor: true });
     const text = this.add
-      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: '28px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
+      .text(0, 0, 'ボスに再挑戦', { fontFamily: FONT, fontSize: `${r.fontSize}px`, color: '#ffd8c0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0.5);
     bg.on('pointerdown', () => {
       if (this.battle.retryBoss()) this.battleView.clear();
@@ -839,32 +1071,51 @@ export class PlayScene extends Phaser.Scene {
     this.retryButton = this.add.container(r.x, r.y, [bg, text]).setDepth(HUD_DEPTH + 5).setVisible(false);
   }
 
-  /** 自分から転生するボタン（決まった階層に届いたら出る）。2回押すと転生する */
-  private createRebirthButton(): void {
-    const r = layout.rebirthButton;
-    const bg = this.add
-      .rectangle(0, 0, r.width, r.height, 0x3a2550, 0.95)
-      .setStrokeStyle(3, 0xc9a8e8)
-      .setInteractive({ useHandCursor: true });
-    this.rebirthLabel = this.add
-      .text(0, 0, '', {
-        fontFamily: FONT,
-        fontSize: `${r.fontSize}px`,
-        color: '#fff2d0',
-        stroke: '#000',
-        strokeThickness: 4,
-        align: 'center',
-      })
-      .setOrigin(0.5);
-    bg.on('pointerdown', () => {
-      if (this.rebirthing) return;
-      if (this.time.now - this.rebirthConfirmAt <= r.confirmMs) {
-        this.beginRebirth(true);
-      } else {
-        this.rebirthConfirmAt = this.time.now;
-      }
+  /** ☰メニュー（一時停止・遊び方・音量・転生・データ消去・クレジット） */
+  private createMenu(): void {
+    this.paused = false;
+    const help = helpData as { howTo: string[]; rolesTitle: string; roleNotes: Record<string, string>; credits: string[] };
+    this.menu = new MenuOverlay(this, layout.menu, {
+      font: FONT,
+      depth: HUD_DEPTH + 40,
+      help: {
+        howTo: help.howTo,
+        rolesTitle: help.rolesTitle,
+        roles: config.roles.map((r) => ({ name: r.name, coins: r.coins, note: help.roleNotes[r.id] ?? '' })),
+        credits: help.credits,
+      },
+      getVolume: () => getSettings(this.registry),
+      setVolume: (v) => {
+        setSettings(this.registry, { ...getSettings(this.registry), ...v });
+        sfx.setVolume(v);
+        sfx.play('button');
+        this.save();
+      },
+      rebirthState: () => {
+        if (this.rebirthing) return { ok: false, label: '転生中…' };
+        if (!canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor)) {
+          const why = this.runMaxFloor < metaCfg.manualMinFloor ? `階層${metaCfg.manualMinFloor}から` : 'もう1階層進むと';
+          return { ok: false, label: `転生（${why}）` };
+        }
+        return { ok: true, label: `転生する（結晶 +${gemsFor(metaCfg, this.runSummary(true)).total}）` };
+      },
+      onRebirth: () => this.beginRebirth(true),
+      onReset: () => {
+        void clearSave().then(() => location.assign(location.pathname));
+      },
+      onOpenChange: (open) => {
+        sfx.play('button');
+        // 開いている間は、戦場もリールもタイマーも止める
+        this.paused = open;
+        this.time.paused = open;
+        if (open) {
+          this.tweens.pauseAll();
+          this.save();
+        } else {
+          this.tweens.resumeAll();
+        }
+      },
     });
-    this.rebirthButton = this.add.container(r.x, r.y, [bg, this.rebirthLabel]).setDepth(HUD_DEPTH + 5).setVisible(false);
   }
 
   private runSummary(manual: boolean): RunSummary {
@@ -882,7 +1133,7 @@ export class PlayScene extends Phaser.Scene {
     this.autoTimer = null;
     this.clearStopTimers();
     this.refreshButtons();
-    this.upgradePanel.setOpen(false);
+    this.setPanelOpen(false);
 
     const rw = layout.rewind;
     const W = layout.gameWidth;
@@ -921,28 +1172,27 @@ export class PlayScene extends Phaser.Scene {
 
   private createHud(): void {
     const h = layout.hud;
-    const W = layout.gameWidth;
     const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
-    this.coinText = this.add.text(h.margin, h.rowY, '', style).setDepth(HUD_DEPTH);
+    this.coinText = this.add.text(h.left, h.rowY, '', style).setDepth(HUD_DEPTH);
     this.floorText = this.add
-      .text(W - h.margin, h.rowY, '', { ...style, color: '#f0d9a8' })
+      .text(h.rightX, h.rowY, '', { ...style, color: '#f0d9a8' })
       .setOrigin(1, 0)
       .setDepth(HUD_DEPTH);
 
     // 拠点の体力
     this.add
-      .rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
+      .rectangle(h.left, h.barY, h.barWidth, h.barHeight, 0x000000, 0.7)
       .setOrigin(0, 0)
       .setStrokeStyle(2, 0xd9a441)
       .setDepth(HUD_DEPTH);
-    this.baseBar = this.add.rectangle(h.margin, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
+    this.baseBar = this.add.rectangle(h.left, h.barY, h.barWidth, h.barHeight, 0xc8553d).setOrigin(0, 0).setDepth(HUD_DEPTH);
     const small = { fontFamily: FONT, fontSize: '22px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 };
     this.baseText = this.add
-      .text(h.margin + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
+        .text(h.left + h.barWidth / 2, h.barY + h.barHeight / 2, '', small)
       .setOrigin(0.5)
       .setDepth(HUD_DEPTH);
     this.unitText = this.add
-      .text(W - h.margin, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
+      .text(h.rightX, h.barY + h.barHeight / 2, '', { ...small, fontSize: '24px' })
       .setOrigin(1, 0.5)
       .setDepth(HUD_DEPTH);
 
@@ -961,20 +1211,20 @@ export class PlayScene extends Phaser.Scene {
       .setVisible(false);
 
     this.resultText = this.add
-      .text(W / 2, h.resultY, '', {
+      .text(h.resultX, h.resultY, '', {
         fontFamily: FONT,
         fontSize: `${h.resultFontSize}px`,
         color: '#fff2d0',
         stroke: '#000',
-        strokeThickness: 5,
+        strokeThickness: 4,
         align: 'center',
-        wordWrap: { width: W - 2 * h.margin, useAdvancedWrap: true },
+        wordWrap: { width: h.resultWidth, useAdvancedWrap: true },
       })
       .setOrigin(0.5, 0)
       .setDepth(HUD_DEPTH);
 
     this.bannerText = this.add
-      .text(W / 2, h.bannerY, '', {
+      .text(h.centerX, h.bannerY, '', {
         fontFamily: FONT,
         fontSize: `${h.bannerFontSize}px`,
         color: '#f0d9a8',
@@ -992,17 +1242,10 @@ export class PlayScene extends Phaser.Scene {
     this.coinText.setText(`コイン ${this.coins}`);
     this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
     this.retryButton.setVisible(b.farming && !this.rebirthing);
-    const canRebirth = !this.rebirthing && canRebirthManually(metaCfg, this.runMaxFloor, this.runStartFloor);
-    this.rebirthButton.setVisible(canRebirth);
-    if (canRebirth) {
-      const confirming = this.time.now - this.rebirthConfirmAt <= layout.rebirthButton.confirmMs;
-      const gems = gemsFor(metaCfg, this.runSummary(true)).total;
-      const label = confirming ? 'もう一度押すと\n転生' : `転生\n結晶 +${gems}`;
-      if (this.rebirthLabel.text !== label) this.rebirthLabel.setText(label);
-    }
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
-    this.unitText.setText(`ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
+    const prep = b.inPrep ? `準備 あと${b.prepLeft}回　` : '';
+    this.unitText.setText(`${prep}ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);
     const m = this.machine;
     const stageName = stageDefs[m.stage]?.name ?? '';
     this.slotInfoText.setText(

@@ -3,7 +3,7 @@
 
 import { buy, levelOf, type Modifiers, type Priced, type UpgradeLevels } from '../upgrade/upgrades';
 
-export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'ceiling' | 'idleHours';
+export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'ceiling' | 'idleHours' | 'maxRank';
 /** ドロスの台詞の分けかた */
 export type MetaCategory = 'unit' | 'count' | 'loop' | 'slot' | 'idle';
 
@@ -19,6 +19,7 @@ export interface MetaUpgradeDef extends Priced {
    * startFloor: 開始階層を何階層ぶん進めるか
    * ceiling: 天井（安全弁）までの回転数を何回転へらすか
    * idleHours: 放置の上限を何時間のばすか
+   * maxRank: 出せる兵の最高ランクを、いくつ上げるか（★3 特注型、★4 試作型の開放）
    */
   valuePerLevel: number;
   icon?: string;
@@ -82,6 +83,7 @@ export interface MetaModifiers {
   startFloorBonus: number;
   ceilingReduce: number;
   idleHoursBonus: number;
+  maxRankBonus: number;
 }
 
 export function newMetaState(): MetaState {
@@ -115,9 +117,10 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
     startFloorBonus: 0,
     ceilingReduce: 0,
     idleHoursBonus: 0,
+    maxRankBonus: 0,
   };
   for (const def of cfg.upgrades) {
-    const v = def.valuePerLevel * levelOf(levels, def.id);
+    const v = def.valuePerLevel * Math.min(levelOf(levels, def.id), def.maxLevel);
     switch (def.kind) {
       case 'allUnits':
         m.allUnitsMult += v;
@@ -140,6 +143,9 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
       case 'idleHours':
         m.idleHoursBonus += v;
         break;
+      case 'maxRank':
+        m.maxRankBonus += v;
+        break;
     }
   }
   m.carryRate = Math.min(m.carryRate, cfg.carry.maxRate);
@@ -155,6 +161,8 @@ export function combineModifiers(run: Modifiers, meta: MetaModifiers, unitIds: r
     maxUnitsBonus: run.maxUnitsBonus + meta.maxUnitsBonus,
     baseHpBonus: run.baseHpBonus + meta.baseHpBonus,
     autoTimeMult: run.autoTimeMult,
+    rankChance: run.rankChance,
+    prepSpinsBonus: run.prepSpinsBonus,
   };
 }
 
@@ -283,5 +291,7 @@ export function describeMeta(def: MetaUpgradeDef, level: number): string {
       return `天井まで -${v} 回転`;
     case 'idleHours':
       return `放置の上限 +${v} 時間`;
+    case 'maxRank':
+      return `出せる兵の最高ランク +${v}（★${2 + v} まで）`;
   }
 }

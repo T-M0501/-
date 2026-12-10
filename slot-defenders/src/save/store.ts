@@ -1,6 +1,8 @@
 // セーブデータを IndexedDB に置く（ラッパーは idb）。
 // プライベートモードなどで使えないときは、保存せずに遊べるようにする（エラーで止めない）。
 import { openDB, type IDBPDatabase } from 'idb';
+import audioData from '../../data/audio.json';
+import slotData from '../../data/slot.json';
 import { parseSave, type SaveData } from '../systems/save/save';
 
 const DB_NAME = 'seventh-hour';
@@ -20,7 +22,10 @@ function db(): Promise<IDBPDatabase> {
 
 export async function loadSave(): Promise<SaveData | null> {
   try {
-    return parseSave(await (await db()).get(STORE, KEY));
+    return parseSave(await (await db()).get(STORE, KEY), {
+      defaultSettings: audioData.defaults,
+      stages: Object.keys(slotData.stages),
+    });
   } catch (e) {
     console.warn('セーブを読めなかった', e);
     return null;

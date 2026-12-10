@@ -5,13 +5,13 @@
   "maxJams": 3,
   "bosses": [
     {
-      "id": "locomotive", "type": "mid", "name": "定刻列車", "image": "bosses/09_boss_locomotive_monster.webp", "displayHeight": 230, "spawnY": 380,
+      "id": "locomotive", "type": "mid", "name": "定刻列車", "image": "bosses/47_boss_locomotive_side.webp", "faceRight": false, "displayHeight": 270, "spawnY": -380,
       "hp": 900, "atk": 22, "range": 70, "attackIntervalMs": 1500, "speed": 16, "splash": 70, "aggroRange": 230, "coins": 60,
       "reel": { "spinIntervalMs": 6000, "revealMs": 1200, "sevenChance": 0.55, "otherSymbols": ["junk", "gear", "cannon"] },
       "special": { "allyDamageMult": 3, "baseDamageMult": 2 }
     },
     {
-      "id": "clocktower", "type": "big", "name": "刻限の番人", "image": "bosses/10_boss_clocktower_giant.webp", "displayHeight": 280, "spawnY": 400,
+      "id": "clocktower", "type": "big", "name": "刻限の番人", "image": "bosses/48_boss_clocktower_side.webp", "faceRight": false, "displayHeight": 330, "spawnY": -420,
       "hp": 2400, "atk": 34, "range": 80, "attackIntervalMs": 1800, "speed": 12, "splash": 90, "aggroRange": 250, "coins": 200,
       "reel": { "spinIntervalMs": 5500, "revealMs": 1200, "sevenChance": 0.6, "otherSymbols": ["junk", "hammer", "lightning"] },
       "special": { "allyDamageMult": 3, "baseDamageMult": 2.5 }

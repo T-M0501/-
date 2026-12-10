@@ -126,7 +126,7 @@ describe('永久強化', () => {
     const levels = { [def('allUnits').id]: 2, [def('maxUnits').id]: 1, [def('baseHp').id]: 1 };
     const m = metaModifiers(cfg, levels);
     const c = combineModifiers(
-      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9 },
+      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9, rankChance: 0, prepSpinsBonus: 0 },
       m,
       ['infantry', 'drone'],
     );
@@ -146,8 +146,11 @@ describe('永久強化', () => {
   it('天井は短くなるが、下限より短くならない', () => {
     const m1 = metaModifiers(cfg, { [def('ceiling').id]: 1 });
     expect(ceilingFor(cfg, 700, m1)).toBe(700 - def('ceiling').valuePerLevel);
+    // レベルは上限までしか効かない。元の天井が短いときは、下限で止まる
     const m9 = metaModifiers(cfg, { [def('ceiling').id]: 99 });
-    expect(ceilingFor(cfg, 700, m9)).toBe(cfg.minCeilingSpins);
+    const maxCut = def('ceiling').valuePerLevel * def('ceiling').maxLevel;
+    expect(ceilingFor(cfg, 700, m9)).toBe(Math.max(cfg.minCeilingSpins, 700 - maxCut));
+    expect(ceilingFor(cfg, cfg.minCeilingSpins + 10, m9)).toBe(cfg.minCeilingSpins);
   });
 
   it('開始階層は最高階層まで。ボスの階層なら1つ手前', () => {

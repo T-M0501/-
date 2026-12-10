@@ -33,7 +33,6 @@ export interface LotteryConfig {
 export interface BonusDef {
   spins: number;
   coinMult: number;
-  tierBonus: number;
 }
 
 export type MachineEvent =
@@ -78,6 +77,19 @@ export function drawSmall(rng: Rng, table: Record<string, number>, denominator: 
   return null;
 }
 
+/** 保存しておく内部状態（モード、持ち越しのボーナス、告知、前兆、天井までの回転、ボーナスの残り） */
+export interface MachineState {
+  mode: Mode;
+  stage: string;
+  carried: BonusType | null;
+  noticed: boolean;
+  preludeLeft: number;
+  preludeReal: boolean;
+  pendingNotice: boolean;
+  gamesSinceBonus: number;
+  bonusGame: { type: BonusType; spinsLeft: number } | null;
+}
+
 export class SlotMachine {
   mode: Mode = 'normal';
   stage: string;
@@ -101,6 +113,34 @@ export class SlotMachine {
     private readonly bonusRoleId: Record<BonusType, string>,
   ) {
     this.stage = Object.keys(cfg.stageWeights.normal)[0];
+  }
+
+  /** セーブ用に、今の内部状態を取り出す */
+  snapshot(): MachineState {
+    return {
+      mode: this.mode,
+      stage: this.stage,
+      carried: this.carried,
+      noticed: this.noticed,
+      preludeLeft: this.preludeLeft,
+      preludeReal: this.preludeReal,
+      pendingNotice: this.pendingNotice,
+      gamesSinceBonus: this.gamesSinceBonus,
+      bonusGame: this.bonusGame ? { ...this.bonusGame } : null,
+    };
+  }
+
+  /** セーブから内部状態を戻す */
+  restore(s: MachineState): void {
+    this.mode = s.mode;
+    this.stage = s.stage;
+    this.carried = s.carried;
+    this.noticed = s.noticed;
+    this.preludeLeft = s.preludeLeft;
+    this.preludeReal = s.preludeReal;
+    this.pendingNotice = s.pendingNotice;
+    this.gamesSinceBonus = s.gamesSinceBonus;
+    this.bonusGame = s.bonusGame ? { ...s.bonusGame } : null;
   }
 
   get inBonus(): boolean {
