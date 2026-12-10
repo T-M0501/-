@@ -7,6 +7,7 @@
     { "id": "propeller", "name": "プロペラ", "image": "symbols/16_symbol_propeller.webp", "role": "unit", "unit": "drone" },
     { "id": "cannon", "name": "砲台", "image": "symbols/17_symbol_cannon.webp", "role": "unit", "unit": "spider_tank" },
     { "id": "junk", "name": "ガラクタ", "image": "symbols/18_symbol_junk.webp", "role": "junk" },
-    { "id": "seven", "name": "蒸気の7", "image": "symbols/19_symbol_pipe_7.webp", "role": "bonus" }
+    { "id": "seven", "name": "蒸気の7", "image": "symbols/19_symbol_pipe_7.webp", "role": "bonus" },
+    { "id": "valve", "name": "蒸気弁", "image": null, "role": "bonus", "placeholder": { "body": "0x8a6a3a", "rim": "0xd9a441", "mark": "0xe8f4ff" } }
   ]
 }

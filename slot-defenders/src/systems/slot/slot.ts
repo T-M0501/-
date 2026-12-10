@@ -12,6 +12,24 @@ export interface SymbolDef {
   unit?: string;
 }
 
+export type RoleKind = 'line' | 'leftCorner' | 'leftMiddle';
+export type BonusType = 'big' | 'reg';
+
+/** 役（小役とボーナス）。出目の形と配当 */
+export interface RoleDef {
+  id: string;
+  name: string;
+  /** line: 当たりの線に3つ揃う ／ leftCorner: 左リールの上段か下段 ／ leftMiddle: 左リールの中段 */
+  kind: RoleKind;
+  symbol: string;
+  coins: number;
+  /** 再始動（リプレイ）：次の回転がすぐ始まる */
+  replay?: boolean;
+  /** レア役：モードの昇格抽選や演出のきっかけになる */
+  rare?: boolean;
+  bonus?: BonusType;
+}
+
 export interface SlotConfig {
   /** リールごとの図柄の並び（帯） */
   reels: string[][];
@@ -19,14 +37,17 @@ export interface SlotConfig {
   paylines: number[][];
   /** 出撃に使う行 */
   deployRow: number;
-  /** 線の上に3つ揃ったときのコイン */
-  lineWinCoins: Record<string, number>;
+  /** 押した位置から、最大何コマ滑らせて止めるか */
+  maxSlip: number;
   /** 出撃の行に歯車が1つあるごとのコイン */
   coinPerGearOnDeployRow: number;
+  roles: RoleDef[];
 }
 
 export interface LineWin {
+  /** 線の番号。左リールだけで成立する役は -1 */
   line: number;
+  role: string;
   symbol: string;
   coins: number;
 }
@@ -45,8 +66,9 @@ export interface SpinResult {
   /** 出撃の行にあったガラクタの数 */
   junk: number;
   coins: number;
-  /** 蒸気の7がどこかの線で揃った */
-  bonus: boolean;
+  /** 揃ったボーナス（なければ null） */
+  bonus: BonusType | null;
+  replay: boolean;
 }
 
 export const ROWS = 3;
@@ -57,8 +79,8 @@ export function mod(n: number, len: number): number {
 
 /**
  * リールの位置（小数。中段に来ている図柄の番号）から、止まる図柄の番号を求める。
- * タップで止めたとき（目押し）に使う。リールは戻らないので、次に中段へ来る図柄で止まる。
- * TODO(仕様未定): 実機のような「滑り」（数コマ先の図柄に寄せる）を入れるか
+ * タップで止めたとき（目押し）の「押した位置」。リールは戻らないので、次に中段へ来る図柄。
+ * 実際に止まる位置は、ここから最大 maxSlip コマ滑らせて control.ts が決める。
  */
 export function stopFromPosition(position: number, len: number): number {
   return mod(Math.ceil(position), len);
@@ -87,6 +109,27 @@ export function randomStops(reels: string[][], rng: Rng): number[] {
   return reels.map((strip) => rng.int(0, strip.length - 1));
 }
 
+/** 盤面に出ている役をすべて返す（同じ役が複数の線に出ればその数だけ） */
+export function detectRoles(grid: string[][], config: SlotConfig): LineWin[] {
+  const wins: LineWin[] = [];
+  for (const role of config.roles) {
+    if (role.kind === 'line') {
+      config.paylines.forEach((rows, line) => {
+        if (rows.every((row, reel) => grid[reel][row] === role.symbol)) {
+          wins.push({ line, role: role.id, symbol: role.symbol, coins: role.coins });
+        }
+      });
+    } else if (role.kind === 'leftCorner') {
+      if (grid[0][0] === role.symbol || grid[0][2] === role.symbol) {
+        wins.push({ line: -1, role: role.id, symbol: role.symbol, coins: role.coins });
+      }
+    } else if (grid[0][1] === role.symbol) {
+      wins.push({ line: -1, role: role.id, symbol: role.symbol, coins: role.coins });
+    }
+  }
+  return wins;
+}
+
 export function evaluate(grid: string[][], config: SlotConfig, symbols: readonly SymbolDef[]): SpinResult {
   const byId = new Map(symbols.map((s) => [s.id, s]));
   const def = (id: string): SymbolDef => {
@@ -94,18 +137,16 @@ export function evaluate(grid: string[][], config: SlotConfig, symbols: readonly
     if (!s) throw new Error(`未定義の図柄: ${id}`);
     return s;
   };
+  const roleById = new Map(config.roles.map((r) => [r.id, r]));
 
-  const lineWins: LineWin[] = [];
-  let bonus = false;
-  config.paylines.forEach((rows, line) => {
-    const ids = rows.map((row, reel) => grid[reel][row]);
-    if (ids.every((id) => id === ids[0])) {
-      const symbol = ids[0];
-      if (def(symbol).role === 'bonus') bonus = true;
-      const coins = config.lineWinCoins[symbol] ?? 0;
-      if (coins > 0 || def(symbol).role === 'bonus') lineWins.push({ line, symbol, coins });
-    }
-  });
+  const lineWins = detectRoles(grid, config);
+  let bonus: BonusType | null = null;
+  let replay = false;
+  for (const w of lineWins) {
+    const r = roleById.get(w.role);
+    if (r?.bonus) bonus = r.bonus;
+    if (r?.replay) replay = true;
+  }
 
   const deploy = grid.map((col) => col[config.deployRow]);
   const counts = new Map<string, number>();
@@ -122,5 +163,5 @@ export function evaluate(grid: string[][], config: SlotConfig, symbols: readonly
   }
 
   const coins = gearCoins + lineWins.reduce((sum, w) => sum + w.coins, 0);
-  return { grid, lineWins, spawns, junk, coins, bonus };
+  return { grid, lineWins, spawns, junk, coins, bonus, replay };
 }

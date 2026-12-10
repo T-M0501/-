@@ -38,6 +38,17 @@
     { "id": "t31", "trigger": "bossFailed", "speaker": "teko", "once": false, "text": "まだ早かったね。一段下がるよ。\n稼ぎ直して、もう一度だ。" },
     { "id": "t32", "trigger": "bossFailedFirst", "speaker": "teko", "once": true, "text": "強くなったら、右の『ボスに再挑戦』を\n押しな。いつでも行けるよ。" },
     { "id": "z01", "trigger": "bigBossStart", "speaker": "zargan", "once": false, "text": "おまえが何度登ろうと、\n朝は同じ時刻に来る。" },
-    { "id": "t40", "trigger": "bigBossDefeat", "speaker": "teko", "once": false, "text": "鐘が……止まった。\nこの層、時間が動いてるよ！" }
+    { "id": "t40", "trigger": "bigBossDefeat", "speaker": "teko", "once": false, "text": "鐘が……止まった。\nこの層、時間が動いてるよ！" },
+    { "id": "n01", "trigger": "firstRare", "speaker": "nanatsu", "once": true, "text": "しゅっ……いまの出目、\nちょっと[匂|にお]ったね？" },
+    { "id": "n02", "trigger": "firstRare", "speaker": "nanatsu", "once": true, "text": "歯車や稲妻の回は、釜の中の\n空気が変わるんだ。景色を見てて！" },
+    { "id": "n03", "trigger": "preludeStart", "speaker": "nanatsu", "once": true, "text": "……鐘の音、聞こえる？\n何か来るかも。来ないかも！" },
+    { "id": "n04", "trigger": "preludeFail", "speaker": "nanatsu", "once": true, "text": "あれれ、気のせいだったかな。\nハズレも出目のうち、だよ！" },
+    { "id": "n05", "trigger": "notice", "speaker": "nanatsu", "once": true, "text": "しゅーっ！ 釜が鳴った！\n7か蒸気弁を、目押しで狙って！" },
+    { "id": "n06", "trigger": "notice", "speaker": "nanatsu", "once": true, "text": "オートでも、鳴ったあとは\n釜がちゃんと狙ってくれるよ。" },
+    { "id": "n07", "trigger": "ceiling", "speaker": "nanatsu", "once": false, "text": "安全弁、ぷしゅーっ！\nもうガマンの限界だよ！" },
+    { "id": "n08", "trigger": "bigStart", "speaker": "nanatsu", "once": true, "text": "しゅーっ！ きたきた、七の刻だよ！\n兵がどんどん強く鋳られる！" },
+    { "id": "n09", "trigger": "bigStart", "speaker": "nanatsu", "once": false, "text": "七の刻！ 回して回して！" },
+    { "id": "n10", "trigger": "regStart", "speaker": "nanatsu", "once": true, "text": "蒸気噴出！ ちょっと短いけど、\nそのぶん一気に吹くよ！" },
+    { "id": "n11", "trigger": "bonusEnd", "speaker": "nanatsu", "once": true, "text": "ふう、ひと息。\n……この熱、まだ残ってるかもね？" }
   ]
 }

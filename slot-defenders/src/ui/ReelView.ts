@@ -75,16 +75,23 @@ export class ReelView {
     this.onStopped = onStopped;
   }
 
-  /** stop を省略すると目押し（次に中段へ来る図柄で止める） */
-  requestStop(stop?: number): void {
+  /** いま押したら滑りなしで中段に来る図柄の番号（目押しの「押した位置」） */
+  get pressIndex(): number {
+    return stopFromPosition(this.position, this.strip.length);
+  }
+
+  /**
+   * 指定の図柄で止める。
+   * slip: 目押し。押した位置からそのまま進んで止める（滑りの分だけ進む）
+   * travel: オート。最低移動量だけ回ってから止める
+   */
+  requestStop(stop: number, how: 'slip' | 'travel'): void {
     if (this.state !== 'spinning') return;
     const len = this.strip.length;
-    if (stop === undefined) {
-      const s = stopFromPosition(this.position, len);
-      this.target = this.position + mod(s - this.position, len);
-    } else {
-      this.target = targetPosition(this.position, stop, len, this.timing.minTravelSymbols);
-    }
+    this.target =
+      how === 'slip'
+        ? this.position + mod(stop - this.position, len)
+        : targetPosition(this.position, stop, len, this.timing.minTravelSymbols);
     this.state = 'stopping';
   }
 

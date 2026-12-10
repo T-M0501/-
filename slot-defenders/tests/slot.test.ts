@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/systems/rng';
 import {
+  detectRoles,
   evaluate,
   gridFromStops,
   randomStops,
@@ -15,7 +16,7 @@ import symbolData from '../data/symbols.json';
 import unitData from '../data/units.json';
 
 const symbols = symbolData.symbols as SymbolDef[];
-const config = slotData as SlotConfig;
+const config = slotData as unknown as SlotConfig;
 
 const testConfig: SlotConfig = {
   reels: [[], [], []],
@@ -27,8 +28,15 @@ const testConfig: SlotConfig = {
     [2, 1, 0],
   ],
   deployRow: 1,
-  lineWinCoins: { gear: 30, gun: 5, seven: 100, junk: 0 },
+  maxSlip: 4,
   coinPerGearOnDeployRow: 2,
+  roles: [
+    { id: 'bell', name: '装填', kind: 'line', symbol: 'gun', coins: 5 },
+    { id: 'replay', name: '再始動', kind: 'line', symbol: 'propeller', coins: 0, replay: true },
+    { id: 'cherry_weak', name: '角歯車', kind: 'leftCorner', symbol: 'gear', coins: 4, rare: true },
+    { id: 'cherry_strong', name: '中段歯車', kind: 'leftMiddle', symbol: 'gear', coins: 4, rare: true },
+    { id: 'big', name: '七の刻', kind: 'line', symbol: 'seven', coins: 0, bonus: 'big' },
+  ],
 };
 
 // grid[リール][行]
@@ -82,7 +90,7 @@ describe('出目の判定', () => {
   it('中段の図柄の数だけ、ユニットが出撃する（同じ図柄はまとめて強化）', () => {
     const r = evaluate(
       grid([
-        ['junk', 'gun', 'gear'],
+        ['junk', 'gun', 'junk'],
         ['gear', 'gun', 'junk'],
         ['seven', 'hammer', 'gun'],
       ]),
@@ -100,10 +108,10 @@ describe('出目の判定', () => {
     expect(r.coins).toBe(0);
   });
 
-  it('3つ揃いは精鋭（tier 3）で出撃し、線の配当も入る', () => {
+  it('3つ揃いは精鋭（tier 3）で出撃し、役の配当も入る', () => {
     const r = evaluate(
       grid([
-        ['junk', 'gun', 'gear'],
+        ['junk', 'gun', 'junk'],
         ['gear', 'gun', 'junk'],
         ['seven', 'gun', 'cannon'],
       ]),
@@ -111,29 +119,41 @@ describe('出目の判定', () => {
       symbols,
     );
     expect(r.spawns).toEqual([{ unit: 'infantry', tier: 3 }]);
-    expect(r.lineWins).toEqual([{ line: 0, symbol: 'gun', coins: 5 }]);
+    expect(r.lineWins).toEqual([{ line: 0, role: 'bell', symbol: 'gun', coins: 5 }]);
     expect(r.coins).toBe(5);
   });
 
-  it('斜めの線でも揃いを判定する', () => {
+  it('斜めの線でも揃いを判定し、再始動はリプレイになる', () => {
     const r = evaluate(
       grid([
-        ['gear', 'gun', 'junk'],
-        ['junk', 'gear', 'gun'],
-        ['gun', 'junk', 'gear'],
+        ['propeller', 'gun', 'junk'],
+        ['junk', 'propeller', 'gun'],
+        ['gun', 'junk', 'propeller'],
       ]),
       testConfig,
       symbols,
     );
-    // 左上→右下の斜め（[0,1,2]）に歯車が揃う。中段の歯車1つぶんのコインも入る
-    expect(r.lineWins).toEqual([{ line: 3, symbol: 'gear', coins: 30 }]);
-    expect(r.coins).toBe(30 + 2);
+    expect(r.lineWins).toEqual([{ line: 3, role: 'replay', symbol: 'propeller', coins: 0 }]);
+    expect(r.replay).toBe(true);
+  });
+
+  it('左リールの歯車：上段・下段は角歯車、中段は中段歯車', () => {
+    const corner = detectRoles(grid([['gear', 'gun', 'junk'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
+    expect(corner.map((w) => w.role)).toEqual(['cherry_weak']);
+    const bottom = detectRoles(grid([['junk', 'gun', 'gear'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
+    expect(bottom.map((w) => w.role)).toEqual(['cherry_weak']);
+    const middle = detectRoles(grid([['junk', 'gear', 'gun'], ['junk', 'junk', 'junk'], ['junk', 'junk', 'junk']]), testConfig);
+    expect(middle.map((w) => w.role)).toEqual(['cherry_strong']);
+    // 左以外のリールの歯車は役にならない（中段ならコインだけ）
+    const other = evaluate(grid([['junk', 'gun', 'junk'], ['gear', 'gear', 'gear'], ['junk', 'junk', 'junk']]), testConfig, symbols);
+    expect(other.lineWins).toEqual([]);
+    expect(other.coins).toBe(2);
   });
 
   it('中段のガラクタを数える', () => {
     const r = evaluate(
       grid([
-        ['gear', 'junk', 'gun'],
+        ['gun', 'junk', 'gun'],
         ['gun', 'junk', 'gear'],
         ['gear', 'gun', 'gun'],
       ]),
@@ -144,17 +164,16 @@ describe('出目の判定', () => {
     expect(r.spawns).toEqual([{ unit: 'infantry', tier: 1 }]);
   });
 
-  it('7が揃うとボーナス', () => {
+  it('7が揃うとBIG', () => {
     const r = evaluate(
       grid([
-        ['seven', 'gun', 'gear'],
+        ['seven', 'gun', 'junk'],
         ['seven', 'gear', 'junk'],
         ['seven', 'hammer', 'gun'],
       ]),
       testConfig,
       symbols,
     );
-    expect(r.bonus).toBe(true);
-    expect(r.lineWins).toEqual([{ line: 1, symbol: 'seven', coins: 100 }]);
+    expect(r.bonus).toBe('big');
   });
 });
