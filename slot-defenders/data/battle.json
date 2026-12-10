@@ -20,9 +20,9 @@
     "enemyCountPerFloor": 1,
     "enemyCountMax": 30,
     "spawnIntervalMs": 1100,
-    "hpGrowthPerFloor": 0.25,
-    "atkGrowthPerFloor": 0.15,
-    "coinGrowthPerFloor": 0.1,
+    "hpGrowthPerFloor": 0.1,
+    "atkGrowthPerFloor": 0.07,
+    "coinGrowthPerFloor": 0.06,
     "startDelayMs": 1500,
     "clearDelayMs": 1800,
     "defeatDelayMs": 2500

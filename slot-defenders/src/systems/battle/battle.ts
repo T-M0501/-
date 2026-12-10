@@ -87,13 +87,13 @@ export function enemyCountForFloor(cfg: BattleConfig, floor: number): number {
   return Math.min(f.enemyCountMax, f.enemyCountBase + f.enemyCountPerFloor * (floor - 1));
 }
 
-/** 階層による敵の強さの倍率 */
+/** 階層による敵の強さの倍率。階層ごとに一定の割合で増える（複利） */
 export function floorScale(cfg: BattleConfig, floor: number): { hp: number; atk: number; coins: number } {
   const n = floor - 1;
   return {
-    hp: 1 + cfg.floor.hpGrowthPerFloor * n,
-    atk: 1 + cfg.floor.atkGrowthPerFloor * n,
-    coins: 1 + cfg.floor.coinGrowthPerFloor * n,
+    hp: Math.pow(1 + cfg.floor.hpGrowthPerFloor, n),
+    atk: Math.pow(1 + cfg.floor.atkGrowthPerFloor, n),
+    coins: Math.pow(1 + cfg.floor.coinGrowthPerFloor, n),
   };
 }
 
@@ -119,6 +119,10 @@ export class Battle {
   private spawnTimer = 0;
   private stateTimer = 0;
   private nextId = 1;
+  /** コインの強化による補正 */
+  private unitMult: Record<string, number> = {};
+  private maxUnitsBonus = 0;
+  private baseHpBonus = 0;
   private pending: BattleEvent[] = [];
 
   constructor(
@@ -133,11 +137,11 @@ export class Battle {
   }
 
   get maxBaseHp(): number {
-    return this.cfg.baseHp;
+    return this.cfg.baseHp + this.baseHpBonus;
   }
 
   get maxUnits(): number {
-    return this.cfg.maxUnits;
+    return this.cfg.maxUnits + this.maxUnitsBonus;
   }
 
   get allyCount(): number {
@@ -147,6 +151,27 @@ export class Battle {
   /** まだ倒していない敵の数（出現待ちを含む） */
   get enemiesLeft(): number {
     return this.toSpawn + this.fighters.filter((f) => f.side === 'enemy').length;
+  }
+
+  /**
+   * 強化の補正を反映する。すでに戦っている味方も強くなり、
+   * 拠点の最大体力が増えたぶんは今の体力にも足す。
+   */
+  setModifiers(m: { unitMult: Record<string, number>; maxUnitsBonus: number; baseHpBonus: number }): void {
+    for (const f of this.fighters) {
+      if (f.side !== 'ally') continue;
+      const ratio = (m.unitMult[f.kind] ?? 1) / (this.unitMult[f.kind] ?? 1);
+      if (ratio === 1) continue;
+      f.hp *= ratio;
+      f.maxHp *= ratio;
+      f.atk *= ratio;
+    }
+    const gained = m.baseHpBonus - this.baseHpBonus;
+    this.unitMult = { ...m.unitMult };
+    this.maxUnitsBonus = m.maxUnitsBonus;
+    this.baseHpBonus = m.baseHpBonus;
+    if (gained > 0 && this.state !== 'defeated') this.baseHp += gained;
+    this.baseHp = Math.min(this.baseHp, this.maxBaseHp);
   }
 
   startFloor(floor: number): void {
@@ -160,11 +185,11 @@ export class Battle {
 
   /** スロットの結果でユニットを出撃させる。満員なら null */
   spawnUnit(unitId: string, tier: number): Fighter | null {
-    if (this.allyCount >= this.cfg.maxUnits) return null;
+    if (this.allyCount >= this.maxUnits) return null;
     if (this.state === 'defeated') return null;
     const def = this.units.find((u) => u.id === unitId);
     if (!def) throw new Error(`未定義のユニット: ${unitId}`);
-    const m = this.cfg.tierMultiplier[tier] ?? 1;
+    const m = (this.cfg.tierMultiplier[tier] ?? 1) * (this.unitMult[unitId] ?? 1);
     const f = this.makeFighter('ally', def.id, tier, def, {
       hp: def.hp * m,
       atk: def.atk * m,
@@ -191,7 +216,7 @@ export class Battle {
       this.stateTimer -= dtMs;
       if (this.stateTimer <= 0) {
         // TODO(仕様未定): S6で転生（ジェム）を作るまでは、同じ階層をやり直す
-        this.baseHp = this.cfg.baseHp;
+        this.baseHp = this.maxBaseHp;
         this.startFloor(this.floor);
       }
       return events.concat(this.drainPending());

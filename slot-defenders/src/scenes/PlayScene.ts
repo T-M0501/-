@@ -5,10 +5,13 @@ import layout from '../../data/layout.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
+import upgradeData from '../../data/upgrades.json';
 import { Battle, type BattleConfig, type BattleEvent, type EnemyDef, type UnitDef } from '../systems/battle/battle';
 import { createRng, type Rng } from '../systems/rng';
 import { evaluate, gridFromStops, randomStops, type SlotConfig, type SpinResult, type SymbolDef } from '../systems/slot/slot';
+import { buy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
 import { BattleView } from '../ui/BattleView';
+import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
 
 const config = slotData as SlotConfig;
@@ -17,6 +20,7 @@ const units = unitData.units as (UnitDef & { displayHeight: number })[];
 const enemies = enemyData.enemies as (EnemyDef & { displayHeight: number })[];
 const unitById = new Map(units.map((u) => [u.id, u]));
 const enemyById = new Map(enemies.map((e) => [e.id, e]));
+const upgradeDefs = upgradeData.upgrades as (UpgradeDef & { icon: string })[];
 
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const HUD_DEPTH = layout.battleView.depthHud;
@@ -27,6 +31,9 @@ export class PlayScene extends Phaser.Scene {
   private battle!: Battle;
   private battleView!: BattleView;
   private coins = 0;
+  private levels: UpgradeLevels = {};
+  private modifiers: Modifiers = computeModifiers(upgradeDefs, {});
+  private upgradePanel!: UpgradePanel;
   private auto = false;
   private spinning = false;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
@@ -52,6 +59,8 @@ export class PlayScene extends Phaser.Scene {
     // TODO(仕様未定): セーブを作るときに、シードの扱い（毎回変えるか、保存するか）を決める
     this.rng = createRng(Date.now() >>> 0);
     this.coins = slotData.startCoins;
+    this.levels = {};
+    this.modifiers = computeModifiers(upgradeDefs, this.levels);
     this.reels = [];
     this.cellRects = [];
 
@@ -72,6 +81,16 @@ export class PlayScene extends Phaser.Scene {
       fontFamily: FONT,
     });
 
+    this.upgradePanel = new UpgradePanel(
+      this,
+      upgradeDefs,
+      layout.upgradePanel,
+      FONT,
+      HUD_DEPTH + 20,
+      (def) => this.buyUpgrade(def),
+      () => this.upgradePanel.setOpen(false),
+    );
+
     this.events.on(Phaser.Scenes.Events.UPDATE, (_t: number, dt: number) => {
       // タブの切り替え直後などに、一度に大きく進みすぎないようにする
       const step = Math.min(dt, 100);
@@ -81,6 +100,7 @@ export class PlayScene extends Phaser.Scene {
       this.battleView.sync(this.battle.fighters);
       this.battleView.playEvents(events);
       this.updateHud();
+      this.upgradePanel.refresh(this.levels, this.coins);
     });
   }
 
@@ -131,8 +151,8 @@ export class PlayScene extends Phaser.Scene {
 
   private createButtons(): void {
     const b = layout.buttons;
-    const make = (x: number, color: number, onTap: () => void) => {
-      const bg = this.add.rectangle(x, b.y, b.width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
+    const make = (x: number, color: number, onTap: () => void, width = b.width) => {
+      const bg = this.add.rectangle(x, b.y, width, b.height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
       const text = this.add
         .text(x, b.y, '', { fontFamily: FONT, fontSize: '30px', color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
         .setOrigin(0.5)
@@ -145,6 +165,8 @@ export class PlayScene extends Phaser.Scene {
     this.autoBg = auto.bg;
     this.autoLabel = auto.text;
     this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton()).text;
+    const up = make(b.upgradeX, 0x3a2f24, () => this.upgradePanel.setOpen(!this.upgradePanel.isOpen), b.upgradeWidth);
+    up.text.setText('強化');
     this.refreshButtons();
   }
 
@@ -200,7 +222,9 @@ export class PlayScene extends Phaser.Scene {
     const stops = randomStops(config.reels, this.rng);
     this.reels.forEach((reel, i) => {
       this.stopTimers.push(
-        this.time.delayedCall(t.firstAutoStopMs + i * t.autoStopGapMs, () => reel.requestStop(stops[i])),
+        this.time.delayedCall((t.firstAutoStopMs + i * t.autoStopGapMs) * this.modifiers.autoTimeMult, () =>
+          reel.requestStop(stops[i]),
+        ),
       );
     });
   }
@@ -220,7 +244,7 @@ export class PlayScene extends Phaser.Scene {
     this.applyResult(evaluate(grid, config, symbols));
     this.refreshButtons();
     if (this.auto) {
-      this.autoTimer = this.time.delayedCall(slotData.timing.autoSpinIntervalMs, () => {
+      this.autoTimer = this.time.delayedCall(slotData.timing.autoSpinIntervalMs * this.modifiers.autoTimeMult, () => {
         if (this.auto) this.spin();
       });
     }
@@ -258,6 +282,17 @@ export class PlayScene extends Phaser.Scene {
   private flashCell(rect: Phaser.Geom.Rectangle): void {
     const g = this.add.rectangle(rect.centerX, rect.centerY, rect.width, rect.height).setStrokeStyle(5, 0xffd34d).setDepth(HUD_DEPTH);
     this.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: 900, repeat: 1, onComplete: () => g.destroy() });
+  }
+
+  // ---------- 強化 ----------
+
+  private buyUpgrade(def: UpgradeDef): void {
+    const r = buy(def, this.levels, this.coins);
+    if (!r) return;
+    this.levels = r.levels;
+    this.coins = r.coins;
+    this.modifiers = computeModifiers(upgradeDefs, this.levels);
+    this.battle.setModifiers(this.modifiers);
   }
 
   // ---------- 戦闘 ----------

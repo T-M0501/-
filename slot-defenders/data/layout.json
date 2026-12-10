@@ -42,7 +42,9 @@
     "width": 200,
     "y": 1240,
     "autoX": 150,
-    "spinX": 570
+    "spinX": 570,
+    "upgradeX": 360,
+    "upgradeWidth": 180
   },
   "hud": {
     "margin": 24,
@@ -59,5 +61,17 @@
   "battleView": {
     "tierScaleStep": 0.2,
     "depthHud": 3000
+  },
+  "upgradePanel": {
+    "top": 118,
+    "bottom": 648,
+    "left": 16,
+    "right": 704,
+    "titleHeight": 56,
+    "rowHeight": 58,
+    "iconSize": 48,
+    "buyWidth": 160,
+    "buyHeight": 48,
+    "fontSize": 24
   }
 }
