@@ -252,6 +252,7 @@ export class PlayScene extends Phaser.Scene {
       bossReelSize: layout.battleView.bossReelSize,
       wallBarWidth: layout.battleView.wallBarWidth,
       wallSpan: layout.battleView.wallSpan,
+      motion: layout.battleView.motion,
       rankColor: (rank) => Number(rarityCfg.colors[rank] ?? '0xffffff'),
       topRank: rarityCfg.names.length - 1,
       faceRight: (side, kind) =>

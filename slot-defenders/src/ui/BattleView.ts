@@ -16,10 +16,28 @@ export interface BattleViewOptions {
   faceRight: (side: Fighter['side'], kind: string) => boolean | undefined;
   /** 防壁を立てたときの、道の奥行きに対する長さの割合 */
   wallSpan: number;
+  /** 動き（layout.json の battleView.motion） */
+  motion: Motion;
   /** ランクごとの色（足もとの輪と★） */
   rankColor: (rank: number) => number;
   /** いちばん上のランク（試作型）。専用の絵（unit_〇〇_proto）があれば差し替える */
   topRank: number;
+}
+
+export interface Motion {
+  spawnMs: number;
+  bobPx: number;
+  bobSpeed: number;
+  breathe: number;
+  breatheMs: number;
+  kickMs: number;
+  lungePx: number;
+  recoilPx: number;
+  meleeRange: number;
+  hitFlashMs: number;
+  bossSwayDeg: number;
+  bossSwayMs: number;
+  deathMs: number;
 }
 
 interface BossParts {
@@ -41,6 +59,22 @@ interface FighterSprite {
   boss?: BossParts;
   /** 味方の兵だけ：ランクの輪と★ */
   kind?: string;
+  /** 絵の基本の大きさ（動きの倍率をかける前） */
+  scale: number;
+  /** 動かさない（防壁） */
+  still: boolean;
+  /** 前を向く向き（味方 +1、敵 -1） */
+  dir: number;
+  melee: boolean;
+  /** 出てからの時間、攻撃してからの時間、当たってからの時間 */
+  age: number;
+  kickAt: number;
+  hitAt: number;
+  phase: number;
+  lastX: number;
+  lastY: number;
+  /** ふだんの色（試作型の金色など）。当たって白く光ったあとに戻す */
+  tint: number | null;
   ring?: Phaser.GameObjects.Ellipse;
   stars?: Phaser.GameObjects.Text;
 }
@@ -73,12 +107,17 @@ export class BattleView {
       // 防壁は道をふさぐように立てる（p.y は防壁の奥の端）
       if (f.wall) p.y = this.field.laneMidY - (this.field.laneDepth * this.opt.wallSpan) / 2;
       const d = this.field.depthOf(p.y);
-      s.img.setPosition(p.x, p.y).setDepth(f.wall ? d - 30 : d);
+      s.img.setDepth(f.wall ? d - 30 : d);
+      this.animate(s, p.x, p.y, dtMs);
       // ボスは足もとに体力やリールを出す（上は空や吹き出しにかかりやすい）
       const top = s.boss ? p.y + 12 : p.y - s.height - 6;
       s.barBg.setPosition(p.x - s.barWidth / 2, top).setDepth(d + 0.1);
       s.bar.setPosition(p.x - s.barWidth / 2, top).setDepth(d + 0.2);
       s.bar.width = s.barWidth * Math.max(0, f.hp / f.maxHp);
+      // 体力の棒は、傷ついたときだけ出す（ボスと防壁はいつも）
+      const showBar = !!f.boss || !!f.wall || f.hp < f.maxHp - 0.01;
+      s.bar.setVisible(showBar);
+      s.barBg.setVisible(showBar);
       if (s.boss && f.boss) this.syncBoss(s.boss, f, p.x, top);
       if (s.ring) s.ring.setPosition(p.x, p.y - 2).setDepth(d - 0.5);
       if (s.stars) s.stars.setPosition(p.x, top - 4).setDepth(d + 0.3);
@@ -93,6 +132,10 @@ export class BattleView {
     for (const e of events) {
       switch (e.type) {
         case 'attack': {
+          const atk = this.sprites.get(e.id);
+          if (atk) atk.kickAt = 0;
+          const tgt = this.sprites.get(e.targetId);
+          if (tgt) tgt.hitAt = 0;
           const a = this.at(e.x1, e.y1);
           const b = this.at(e.x2, e.y2);
           this.tracer(a.x, a.y, b.x, b.y, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
@@ -212,7 +255,25 @@ export class BattleView {
     const bar = this.scene.add.rectangle(0, 0, barWidth, barH, color).setOrigin(0, 0.5);
     img.setAlpha(0);
     this.scene.tweens.add({ targets: img, alpha: 1, duration: f.boss ? 600 : 200 });
-    const s: FighterSprite = { img, bar, barBg, height, baseHeight: this.opt.displayHeight(f.side, f.kind), barWidth };
+    const s: FighterSprite = {
+      img,
+      bar,
+      barBg,
+      height,
+      baseHeight: this.opt.displayHeight(f.side, f.kind),
+      barWidth,
+      scale: img.scaleX,
+      still: !!f.wall,
+      dir: f.side === 'ally' ? 1 : -1,
+      melee: f.range < this.opt.motion.meleeRange,
+      age: 0,
+      kickAt: -1,
+      hitAt: -1,
+      phase: Math.random() * 10000,
+      lastX: p.x,
+      lastY: p.y,
+      tint: null,
+    };
     if (f.side === 'ally' && !f.wall) {
       s.ring = this.scene.add.ellipse(p.x, p.y, 10, 10, 0xffffff, 0.5).setBlendMode(Phaser.BlendModes.ADD);
       s.stars = this.scene.add
@@ -226,15 +287,68 @@ export class BattleView {
     return s;
   }
 
+  /** 1枚絵をプログラムで動かす：出てくる・歩く・息をする・攻撃・被弾 */
+  private animate(s: FighterSprite, x: number, y: number, dtMs: number): void {
+    const M = this.opt.motion;
+    if (s.still) {
+      s.img.setPosition(x, y);
+      return;
+    }
+    s.age += dtMs;
+    s.phase += dtMs;
+    if (s.kickAt >= 0) s.kickAt += dtMs;
+    if (s.hitAt >= 0) s.hitAt += dtMs;
+    const moving = Math.hypot(x - s.lastX, y - s.lastY) > 0.15;
+    s.lastX = x;
+    s.lastY = y;
+    let ox = 0;
+    let oy = 0;
+    let sx = 1;
+    let sy = 1;
+    // 出てくる：ふくらんで落ち着く
+    if (s.age < M.spawnMs) {
+      const k = Phaser.Math.Easing.Back.Out(s.age / M.spawnMs);
+      sx = sy = Math.max(0.05, k);
+    }
+    if (s.boss) {
+      // ボスはゆっくり揺れる
+      s.img.setAngle(Math.sin((s.phase / M.bossSwayMs) * Math.PI * 2) * M.bossSwayDeg);
+    } else if (moving) {
+      // 歩く：小さく跳ねる
+      oy = -Math.abs(Math.sin(s.phase * M.bobSpeed)) * M.bobPx;
+    } else {
+      // 立ち止まって息をする（足もとは動かさず、縦にだけ伸び縮み）
+      sy *= 1 + Math.sin((s.phase / M.breatheMs) * Math.PI * 2) * M.breathe;
+    }
+    // 攻撃：近接は前へ踏みこみ、遠くを撃つ兵は反動で少し下がる
+    if (s.kickAt >= 0 && s.kickAt < M.kickMs) {
+      const k = Math.sin((s.kickAt / M.kickMs) * Math.PI);
+      ox += s.dir * (s.melee ? M.lungePx : -M.recoilPx) * k;
+    }
+    s.img.setPosition(x + ox, y + oy).setScale(s.scale * sx, s.scale * sy);
+    // 当たった：一瞬白く光る
+    const flashing = s.hitAt >= 0 && s.hitAt < M.hitFlashMs;
+    if (flashing) s.img.setTintFill(0xffffff);
+    else if (s.hitAt >= M.hitFlashMs) {
+      s.hitAt = -1;
+      if (s.tint !== null) s.img.setTint(s.tint);
+      else s.img.clearTint();
+    }
+  }
+
   /** ランクに合わせて、大きさ・足もとの輪・★・試作型の絵を変える */
   private applyRankLook(s: FighterSprite, rank: number, kind?: string): void {
     s.height = s.baseHeight * (1 + (rank - 1) * this.opt.tierScaleStep);
     const top = rank >= this.opt.topRank;
     const proto = kind ? `unit_${kind}_proto` : null;
     if (top && proto && this.scene.textures.exists(proto)) s.img.setTexture(proto);
-    s.img.setScale(s.height / s.img.height);
+    s.scale = s.height / s.img.height;
+    s.img.setScale(s.scale);
     // 専用の絵が無いうちは、金色にして見分ける
-    if (top && !(proto && s.img.texture.key === proto)) s.img.setTint(0xffe6a0);
+    if (top && !(proto && s.img.texture.key === proto)) {
+      s.tint = 0xffe6a0;
+      s.img.setTint(s.tint);
+    }
     const color = this.opt.rankColor(rank);
     if (s.ring) {
       s.ring.setSize(s.height * 0.7, 18).setFillStyle(color, rank <= 1 ? 0.25 : 0.55);
@@ -299,7 +413,18 @@ export class BattleView {
       for (const r of s.boss.reels) r.destroy();
       for (const c of s.boss.crosses) c.destroy();
     }
-    this.scene.tweens.add({ targets: s.img, alpha: 0, y: s.img.y + 10, duration: 300, onComplete: () => s.img.destroy() });
+    // 倒れる：後ろへ傾きながら消える（防壁は崩れて沈む）
+    const back = s.still ? 0 : -s.dir * 70;
+    s.img.setTint(0x886666);
+    this.scene.tweens.add({
+      targets: s.img,
+      alpha: 0,
+      angle: back,
+      y: s.img.y + (s.still ? 30 : 6),
+      duration: this.opt.motion.deathMs,
+      ease: 'Quad.easeIn',
+      onComplete: () => s.img.destroy(),
+    });
   }
 
   private tracer(x1: number, y1: number, x2: number, y2: number, color: number, splash: number): void {
