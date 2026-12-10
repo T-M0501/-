@@ -366,6 +366,11 @@ export class Battle {
   }
 
   /** 周回をやめて、ボスの階層にすぐ挑みなおす */
+  /** セーブから戻したとき：今の階層を周回中として扱う（ボスに負けて稼ぎ直している途中） */
+  resumeFarming(): void {
+    this.farmingFlag = true;
+  }
+
   retryBoss(): boolean {
     if (!this.farmingFlag || this.state === 'defeated') return false;
     this.farmingFlag = false;

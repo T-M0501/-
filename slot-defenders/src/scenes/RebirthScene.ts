@@ -18,7 +18,7 @@ import {
 import { canBuy, costFor, isMaxed, levelOf } from '../systems/upgrade/upgrades';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
-import { getBook, getMeta, setCarry, setMeta } from './session';
+import { getBook, getMeta, persist, setCarry, setMeta } from './session';
 
 const cfg = metaData as MetaConfig;
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
@@ -63,6 +63,8 @@ export class RebirthScene extends Phaser.Scene {
     setMeta(this.registry, this.state);
     setCarry(this.registry, this.outcome.carried);
     this.book = getBook(this.registry);
+    // 結晶を受け取ったら、すぐ保存する（ここで閉じても、同じ転生を二度数えない）
+    void persist(this.registry, null);
 
     this.drawBackground();
     this.drawPortrait();
@@ -102,6 +104,8 @@ export class RebirthScene extends Phaser.Scene {
 
     this.cameras.main.fadeIn(500, 0, 0, 0);
     this.greet();
+    // 出した台詞も保存しておく
+    void persist(this.registry, null);
   }
 
   private tick(_t: number, dt: number): void {
@@ -148,6 +152,7 @@ export class RebirthScene extends Phaser.Scene {
     if (!next) return;
     this.state = next;
     setMeta(this.registry, next);
+    void persist(this.registry, null);
     this.buys++;
     this.reactToBuy(def, cost);
   }

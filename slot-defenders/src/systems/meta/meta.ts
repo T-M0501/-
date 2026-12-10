@@ -1,11 +1,11 @@
 // 転生と蒸気結晶（ジェム）、結晶で買う永久強化。Phaserに依存しない。
-// TODO(仕様未定): S7のセーブで、MetaState を IndexedDB に保存する（今はメモリの中だけ）
+// 保存は src/systems/save/（形）と src/save/（IndexedDB）
 
 import { buy, levelOf, type Modifiers, type Priced, type UpgradeLevels } from '../upgrade/upgrades';
 
-export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'ceiling';
+export type MetaKind = 'allUnits' | 'maxUnits' | 'baseHp' | 'carryRate' | 'startFloor' | 'ceiling' | 'idleHours';
 /** ドロスの台詞の分けかた */
-export type MetaCategory = 'unit' | 'count' | 'loop' | 'slot';
+export type MetaCategory = 'unit' | 'count' | 'loop' | 'slot' | 'idle';
 
 export interface MetaUpgradeDef extends Priced {
   kind: MetaKind;
@@ -18,6 +18,7 @@ export interface MetaUpgradeDef extends Priced {
    * carryRate: 転生で残るコインの割合の増加（0.05 = +5%）
    * startFloor: 開始階層を何階層ぶん進めるか
    * ceiling: 天井（安全弁）までの回転数を何回転へらすか
+   * idleHours: 放置の上限を何時間のばすか
    */
   valuePerLevel: number;
   icon?: string;
@@ -80,6 +81,7 @@ export interface MetaModifiers {
   carryRate: number;
   startFloorBonus: number;
   ceilingReduce: number;
+  idleHoursBonus: number;
 }
 
 export function newMetaState(): MetaState {
@@ -112,6 +114,7 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
     carryRate: cfg.carry.baseRate,
     startFloorBonus: 0,
     ceilingReduce: 0,
+    idleHoursBonus: 0,
   };
   for (const def of cfg.upgrades) {
     const v = def.valuePerLevel * levelOf(levels, def.id);
@@ -133,6 +136,9 @@ export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModif
         break;
       case 'ceiling':
         m.ceilingReduce += v;
+        break;
+      case 'idleHours':
+        m.idleHoursBonus += v;
         break;
     }
   }
@@ -275,5 +281,7 @@ export function describeMeta(def: MetaUpgradeDef, level: number): string {
       return `開始階層 +${v}（最高階層まで）`;
     case 'ceiling':
       return `天井まで -${v} 回転`;
+    case 'idleHours':
+      return `放置の上限 +${v} 時間`;
   }
 }

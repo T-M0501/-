@@ -77,7 +77,12 @@ export class DialogueBook {
     return this.lines.some((l) => l.trigger === trigger && !(l.once && this.seen.has(l.id)));
   }
 
-  // TODO(仕様未定): S7のセーブで、出した台詞（seen）も保存する
+  /** 保存しておいた「出した台詞」を戻す */
+  restoreSeen(ids: readonly string[]): void {
+    for (const id of ids) this.seen.add(id);
+  }
+
+  /** 出した台詞のID（セーブ用） */
   get seenIds(): string[] {
     return [...this.seen];
   }

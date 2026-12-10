@@ -10,6 +10,7 @@ import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import upgradeData from '../../data/upgrades.json';
 import metaData from '../../data/meta.json';
+import idleData from '../../data/idle.json';
 import {
   Battle,
   bossTypeForFloor,
@@ -50,7 +51,9 @@ import { BattleView } from '../ui/BattleView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
-import { getBook, getMeta, takeCarry } from './session';
+import { getBook, getMeta, persist, takeCarry, takeLoadedRun } from './session';
+import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
+import type { RunSave } from '../systems/save/save';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
@@ -66,6 +69,7 @@ const unitById = new Map(units.map((u) => [u.id, u]));
 const enemyById = new Map(enemies.map((e) => [e.id, e]));
 const upgradeDefs = upgradeData.upgrades as (UpgradeDef & { icon: string })[];
 const metaCfg = metaData as MetaConfig;
+const idleCfg = idleData as IdleConfig;
 const bossCfg = bossData as BossConfig;
 const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
 /** 図柄ID → ボスのリールを止める数（歯車など） */
@@ -132,6 +136,8 @@ export class PlayScene extends Phaser.Scene {
   private rebirthLabel!: Phaser.GameObjects.Text;
   /** 転生ボタンを1回押した時刻（もう一度押すと転生する） */
   private rebirthConfirmAt = -Infinity;
+  /** ブラウザが裏に回った時刻（戻ったときに放置の収入を出す） */
+  private hiddenAt: number | null = null;
 
   constructor() {
     super('Play');
@@ -145,6 +151,14 @@ export class PlayScene extends Phaser.Scene {
     this.meta = metaModifiers(metaCfg, metaState.levels);
     this.coins = slotData.startCoins + takeCarry(this.registry);
     this.levels = {};
+    // 起動したときに読んだセーブの、周の途中の状態（開発用の ?floor= があるときは使わない）
+    const params0 = new URLSearchParams(location.search);
+    const loaded = takeLoadedRun(this.registry);
+    const resume = loaded && !params0.get('floor') ? loaded : null;
+    if (resume) {
+      this.coins = resume.run.coins;
+      this.levels = { ...resume.run.levels };
+    }
     this.modifiers = this.currentModifiers();
     // シーンを始め直したときに前の周の状態が残らないよう、ここで戻す
     this.auto = false;
@@ -184,9 +198,13 @@ export class PlayScene extends Phaser.Scene {
     // 開発・確認用：URLに ?floor=5 のように付けると、その階層から始める
     const devFloor = Math.floor(Number(new URLSearchParams(location.search).get('floor')) || 0);
     const metaFloor = startFloorFor(metaState, this.meta, (f) => bossTypeForFloor(bossCfg, f) !== null);
-    const startFloor = Math.max(1, devFloor || metaFloor);
-    this.runMaxFloor = startFloor;
-    this.runStartFloor = startFloor;
+    const startFloor = resume ? resume.run.floor : Math.max(1, devFloor || metaFloor);
+    this.runMaxFloor = resume ? resume.run.runMaxFloor : startFloor;
+    this.runStartFloor = resume ? resume.run.runStartFloor : startFloor;
+    if (resume) {
+      this.midKills = resume.run.midKills;
+      this.bigKills = resume.run.bigKills;
+    }
     // 開発・確認用：?flag=big / ?flag=reg で、ボーナスが当たって告知された状態から始める
     const params = new URLSearchParams(location.search);
     const flag = params.get('flag');
@@ -199,6 +217,8 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
+    if (resume?.run.farming) this.battle.resumeFarming();
+    if (resume?.run.farming) this.battle.resumeFarming();
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
       displayHeight: (side, kind) =>
@@ -242,6 +262,77 @@ export class PlayScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this));
 
     this.say(metaState.rebirths > 0 ? 'rebirthStart' : 'start');
+    this.setupSaving();
+    // 前に閉じてから今までの、放置の収入
+    // 開発・確認用：?away=3600 で、その秒数だけ離れていたことにする
+    const away = Number(params.get('away'));
+    const awayMs = (resume ? Date.now() - resume.savedAt : 0) + (away > 0 ? away * 1000 : 0);
+    if (awayMs > 0) this.time.delayedCall(idleCfg.startBannerDelayMs, () => this.grantIdle(awayMs));
+  }
+
+  // ---------- 保存と放置 ----------
+
+  /** 周の途中の状態（セーブ用） */
+  private runSave(): RunSave {
+    const b = this.battle;
+    return {
+      floor: b.floor,
+      farming: b.farming,
+      coins: this.coins,
+      levels: { ...this.levels },
+      runMaxFloor: this.runMaxFloor,
+      runStartFloor: this.runStartFloor,
+      midKills: this.midKills,
+      bigKills: this.bigKills,
+    };
+  }
+
+  private save(): void {
+    // 転生に向かっている間は、零時質店のほうで保存する
+    if (this.rebirthing) return;
+    void persist(this.registry, this.runSave());
+  }
+
+  /** 決まった間隔と、ブラウザが裏に回ったとき・閉じるときに保存する */
+  private setupSaving(): void {
+    this.hiddenAt = null;
+    this.time.addEvent({ delay: idleCfg.autosaveMs, loop: true, callback: () => this.save() });
+    const onHidden = () => {
+      this.hiddenAt = Date.now();
+      this.save();
+    };
+    const onVisible = () => {
+      if (this.hiddenAt === null) return;
+      const away = Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      this.grantIdle(away);
+    };
+    const onPageHide = () => this.save();
+    this.game.events.on(Phaser.Core.Events.HIDDEN, onHidden);
+    this.game.events.on(Phaser.Core.Events.VISIBLE, onVisible);
+    window.addEventListener('pagehide', onPageHide);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off(Phaser.Core.Events.HIDDEN, onHidden);
+      this.game.events.off(Phaser.Core.Events.VISIBLE, onVisible);
+      window.removeEventListener('pagehide', onPageHide);
+    });
+  }
+
+  /** 離れていた時間ぶんの放置の収入（最後にクリアした階層を周回したものとして計算） */
+  private grantIdle(awayMs: number): void {
+    const b = this.battle;
+    const perFloor = expectedCoinsPerFloor(battleData as BattleConfig, enemies, idleFloor(b.floor, b.farming));
+    const r = idleIncome(idleCfg, perFloor, awayMs, this.meta.idleHoursBonus);
+    if (r.coins <= 0) return;
+    this.coins += r.coins;
+    const h = Math.floor(r.seconds / 3600);
+    const m = Math.floor((r.seconds % 3600) / 60);
+    const time = h > 0 ? `${h}時間${m}分` : `${m}分`;
+    this.showBanner(`留守のあいだの稼ぎ\n+${r.coins} コイン（${time}）`, '#f5c96a');
+    if (this.book.hasUnseen('idleReturnFirst')) this.say('idleReturnFirst');
+    else this.say('idleReturn');
+    if (r.capped) this.say('idleCapped');
+    this.save();
   }
 
   private tick(_t: number, dt: number): void {

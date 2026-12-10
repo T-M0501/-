@@ -7,6 +7,8 @@ import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import { applyEnamel, type EnamelDef } from '../systems/art/enamel';
+import { clearSave, loadSave } from '../save/store';
+import { applyLoaded } from './session';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -50,8 +52,16 @@ export class BootScene extends Phaser.Scene {
       const ph = (s as { placeholder?: { body: string; rim: string; mark: string } }).placeholder;
       if (!s.image && ph) this.drawPlaceholderValve(`sym_${s.id}`, Number(ph.body), Number(ph.rim), Number(ph.mark));
     }
-    // 開発・確認用：?shop=1 で、いきなり零時質店（転生画面）を開く。到達階層は ?floor=（無ければ12）
+    void this.loadAndStart();
+  }
+
+  /** セーブを読んでから始める。開発・確認用：?reset=1 でセーブを消す */
+  private async loadAndStart(): Promise<void> {
     const params = new URLSearchParams(location.search);
+    if (params.get('reset')) await clearSave();
+    const save = await loadSave();
+    if (save) applyLoaded(this.registry, save);
+    // 開発・確認用：?shop=1 で、いきなり零時質店（転生画面）を開く。到達階層は ?floor=（無ければ12）
     if (params.get('shop')) {
       const maxFloor = Math.max(1, Number(params.get('floor')) || 12);
       this.scene.start('Rebirth', { run: { maxFloor, midBosses: maxFloor >= 5 ? 1 : 0, bigBosses: maxFloor >= 10 ? 1 : 0, coins: 500, manual: false } });
