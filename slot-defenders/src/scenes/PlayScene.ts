@@ -48,6 +48,7 @@ import {
 } from '../systems/slot/slot';
 import { buy, canBuy, computeModifiers, type Modifiers, type UpgradeDef, type UpgradeLevels } from '../systems/upgrade/upgrades';
 import { BattleView } from '../ui/BattleView';
+import { FieldView, type FieldFx } from '../ui/FieldView';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { ReelView } from '../ui/ReelView';
@@ -83,6 +84,7 @@ export class PlayScene extends Phaser.Scene {
   private reels: ReelView[] = [];
   private battle!: Battle;
   private battleView!: BattleView;
+  private field!: FieldView;
   private coins = 0;
   private levels: UpgradeLevels = {};
   private modifiers: Modifiers = computeModifiers(upgradeDefs, {});
@@ -194,6 +196,8 @@ export class PlayScene extends Phaser.Scene {
 
     this.createMachineAndReels();
     this.createHud();
+    // 横向きの戦場（専用のカメラで写す。メインのカメラの背景は戦場の下だけに切る）
+    this.field = new FieldView(this, layout.field, battleData.field, FONT, HUD_DEPTH);
     this.applyStage(this.machine.stage);
     if (this.machine.noticed) this.setLamp(true);
     this.createButtons();
@@ -235,7 +239,12 @@ export class PlayScene extends Phaser.Scene {
       bossBarWidth: layout.battleView.bossBarWidth,
       bossReelSize: layout.battleView.bossReelSize,
       wallBarWidth: layout.battleView.wallBarWidth,
-    });
+      wallSpan: layout.battleView.wallSpan,
+      faceRight: (side, kind) =>
+        ((side === 'ally' ? unitById.get(kind) : (enemyById.get(kind) ?? bossById.get(kind))) as { faceRight?: boolean } | undefined)
+          ?.faceRight,
+    }, this.field);
+    this.field.lookAtBase(1500);
 
     const dl = layout.dialogue;
     this.dialogue = new DialogueBox(this, {
@@ -347,6 +356,7 @@ export class PlayScene extends Phaser.Scene {
     this.handleBattleEvents(events);
     this.battleView.sync(this.battle.fighters, step);
     this.battleView.playEvents(events);
+    this.field.update(this.frontX());
     this.updateHud();
     this.upgradePanel.refresh(this.levels, this.coins);
     this.dialogue.update(step);
@@ -701,6 +711,32 @@ export class PlayScene extends Phaser.Scene {
     });
   }
 
+  /** カメラで追う位置：味方の先頭と、いちばん近い敵の間（離れているときは味方の先頭を左に残す。どちらもいなければ拠点） */
+  private frontX(): number | null {
+    let ally = -Infinity;
+    let enemy = Infinity;
+    for (const f of this.battle.fighters) {
+      if (f.wall) continue;
+      const x = this.field.toWorld(f.x, f.y).x;
+      if (f.side === 'ally') ally = Math.max(ally, x);
+      else enemy = Math.min(enemy, x);
+    }
+    // 味方の先頭が画面の左に残る範囲で、敵のほうを見せる
+    const reach = layout.gameWidth / 2 - layout.field.follow.leadPx;
+    if (enemy === Infinity) return ally === -Infinity ? null : ally;
+    if (ally === -Infinity) return enemy + reach;
+    return Math.min((ally + enemy) / 2, ally + reach);
+  }
+
+  /** メインのカメラの背景を、戦場より下だけ見せる（戦場は専用のカメラが写す） */
+  private cropBg(): void {
+    const H = layout.gameHeight;
+    const s = this.bg.scaleY;
+    const top = H / 2 - (this.bg.height * s) / 2;
+    const ty = Math.max(0, (layout.field.viewTop + layout.field.viewHeight - top) / s);
+    this.bg.setCrop(0, ty, this.bg.width, this.bg.height - ty);
+  }
+
   /** ステージを変える。背景の絵がまだ無いステージは、今の背景に色をかけて代わりにする */
   private applyStage(stage: string): void {
     const def = stageDefs[stage];
@@ -713,8 +749,11 @@ export class PlayScene extends Phaser.Scene {
       const H = layout.gameHeight;
       this.bg.setScale(Math.max(W / this.bg.width, H / this.bg.height));
     }
+    this.cropBg();
     if (def.image) this.bg.clearTint();
     else this.bg.setTint(Number(def.tint));
+    // 戦場の霧と光も、ステージに合わせる
+    this.field.setStage((def as { field?: FieldFx }).field, def.image ? 0xffffff : Number(def.tint));
   }
 
   private setLamp(on: boolean): void {
@@ -766,7 +805,7 @@ export class PlayScene extends Phaser.Scene {
           break;
         }
         case 'baseHit':
-          this.cameras.main.shake(80, 0.004);
+          this.field.camera.shake(80, 0.004);
           this.say('firstBaseHit');
           break;
         case 'floorStart': {

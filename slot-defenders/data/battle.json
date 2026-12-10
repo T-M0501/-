@@ -2,7 +2,7 @@
   "field": {
     "laneLeft": 250,
     "laneRight": 470,
-    "enemySpawnY": 170,
+    "enemySpawnY": -790,
     "baseY": 650,
     "rallyY": 560
   },

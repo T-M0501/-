@@ -1,12 +1,12 @@
 {
   "enemies": [
-    { "id": "rat", "name": "機械ネズミ", "image": "enemies/07_enemy_clockwork_rat.webp", "displayHeight": 56,
+    { "id": "rat", "name": "機械ネズミ", "image": "enemies/07_enemy_clockwork_rat.webp", "faceRight": false, "displayHeight": 56,
       "hp": 18, "atk": 4, "range": 30, "attackIntervalMs": 600, "speed": 80, "splash": 0,
       "aggroRange": 140, "coins": 1, "fromFloor": 1, "weight": 5 },
     { "id": "wraith", "name": "機械の亡者", "image": "enemies/06_enemy_mech_wraith.webp", "displayHeight": 88,
       "hp": 50, "atk": 8, "range": 36, "attackIntervalMs": 1000, "speed": 40, "splash": 0,
       "aggroRange": 160, "coins": 3, "fromFloor": 1, "weight": 4 },
-    { "id": "raider", "name": "ドリル略奪者", "image": "enemies/08_enemy_drill_raider.webp", "displayHeight": 88,
+    { "id": "raider", "name": "ドリル略奪者", "image": "enemies/08_enemy_drill_raider.webp", "faceRight": false, "displayHeight": 88,
       "hp": 70, "atk": 12, "range": 40, "attackIntervalMs": 900, "speed": 35, "splash": 0,
       "aggroRange": 180, "coins": 5, "fromFloor": 3, "weight": 3 }
   ]

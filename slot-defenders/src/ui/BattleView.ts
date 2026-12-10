@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { JAMMED, type BattleEvent, type Fighter } from '../systems/battle/battle';
+import type { FieldView } from './FieldView';
 
 export interface BattleViewOptions {
   /** 種類ごとの表示の高さ（px） */
@@ -11,6 +12,10 @@ export interface BattleViewOptions {
   bossBarWidth: number;
   bossReelSize: number;
   wallBarWidth: number;
+  /** 絵が右を向いているか（true：右、false：左、無し：正面）。味方は右、敵は左を向くように裏返す */
+  faceRight: (side: Fighter['side'], kind: string) => boolean | undefined;
+  /** 防壁を立てたときの、道の奥行きに対する長さの割合 */
+  wallSpan: number;
 }
 
 interface BossParts {
@@ -40,7 +45,13 @@ export class BattleView {
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly opt: BattleViewOptions,
+    private readonly field: FieldView,
   ) {}
+
+  /** 戦闘の計算の位置を、横向きの戦場の位置にする */
+  private at(x: number, y: number): { x: number; y: number } {
+    return this.field.toWorld(x, y);
+  }
 
   sync(fighters: readonly Fighter[], dtMs = 16): void {
     this.spinTick += dtMs;
@@ -48,15 +59,17 @@ export class BattleView {
     for (const f of fighters) {
       alive.add(f.id);
       const s = this.sprites.get(f.id) ?? this.create(f);
-      s.img.setPosition(f.x, f.y);
-      // 防壁は敵より手前に描かない（敵が上からたたく見た目にする）
-      s.img.setDepth(f.wall ? f.y - 30 : f.y);
-      // ボスは上が吹き出しに隠れやすいので、体力やリールを足もとに出す
-      const top = s.boss ? f.y + 12 : f.y - s.height - 6;
-      s.barBg.setPosition(f.x - s.barWidth / 2, top).setDepth(f.y + 0.1);
-      s.bar.setPosition(f.x - s.barWidth / 2, top).setDepth(f.y + 0.2);
+      const p = this.at(f.x, f.y);
+      // 防壁は道をふさぐように立てる（p.y は防壁の奥の端）
+      if (f.wall) p.y = this.field.laneMidY - (this.field.laneDepth * this.opt.wallSpan) / 2;
+      const d = this.field.depthOf(p.y);
+      s.img.setPosition(p.x, p.y).setDepth(f.wall ? d - 30 : d);
+      // ボスは足もとに体力やリールを出す（上は空や吹き出しにかかりやすい）
+      const top = s.boss ? p.y + 12 : p.y - s.height - 6;
+      s.barBg.setPosition(p.x - s.barWidth / 2, top).setDepth(d + 0.1);
+      s.bar.setPosition(p.x - s.barWidth / 2, top).setDepth(d + 0.2);
       s.bar.width = s.barWidth * Math.max(0, f.hp / f.maxHp);
-      if (s.boss && f.boss) this.syncBoss(s.boss, f, top);
+      if (s.boss && f.boss) this.syncBoss(s.boss, f, p.x, top);
     }
     for (const [id, s] of this.sprites) {
       if (!alive.has(id)) this.remove(id, s);
@@ -67,11 +80,17 @@ export class BattleView {
   playEvents(events: readonly BattleEvent[]): void {
     for (const e of events) {
       switch (e.type) {
-        case 'attack':
-          this.tracer(e.x1, e.y1, e.x2, e.y2, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
+        case 'attack': {
+          const a = this.at(e.x1, e.y1);
+          const b = this.at(e.x2, e.y2);
+          this.tracer(a.x, a.y, b.x, b.y, e.side === 'ally' ? 0xffd36b : 0xff5040, e.splash);
           break;
+        }
         case 'death':
-          if (e.side === 'enemy' && e.coins > 0) this.popText(e.x, e.y - 40, `+${e.coins}`, '#f5c96a');
+          if (e.side === 'enemy' && e.coins > 0) {
+            const p = this.at(e.x, e.y);
+            this.popText(p.x, p.y - 60, `+${e.coins}`, '#f5c96a');
+          }
           break;
         case 'bossSpinStart': {
           const b = this.sprites.get(e.id)?.boss;
@@ -95,23 +114,28 @@ export class BattleView {
           break;
         }
         case 'bossSpecial': {
-          this.scene.cameras.main.shake(300, 0.012);
-          this.scene.cameras.main.flash(250, 255, 80, 40);
-          this.popText(e.x, e.y - 120, '必殺！', '#ff6a4a', 44);
+          this.field.camera.shake(300, 0.012);
+          this.field.camera.flash(250, 255, 80, 40);
+          const p = this.at(e.x, e.y);
+          this.popText(p.x, p.y - 160, '必殺！', '#ff6a4a', 44);
           break;
         }
         case 'strike':
-          this.scene.cameras.main.flash(180, 200, 220, 255);
-          for (const t of e.targets) this.bolt(t.x, t.y);
+          this.field.camera.flash(180, 200, 220, 255);
+          for (const t of e.targets) {
+            const p = this.at(t.x, t.y);
+            this.bolt(p.x, p.y);
+          }
           break;
         case 'heal':
-          if (e.base > 0) this.popText(360, 600, `拠点 +${Math.round(e.base)}`, '#9ff0a8', 30);
+          if (e.base > 0) this.popText(this.field.baseWorldX + 40, this.field.laneMidY - 140, `拠点 +${Math.round(e.base)}`, '#9ff0a8', 30);
           break;
         case 'reinforce':
-          this.popText(360, 210, `敵 +${e.count}`, '#ff7a5c', 34);
+          this.popText(this.field.viewCenterX + 200, this.field.laneMidY - 200, `敵 +${e.count}`, '#ff7a5c', 34);
           break;
         case 'wallBuilt':
-          this.popText(e.x, e.y - 50, e.repaired ? '防壁 修理' : '防壁！', '#d9c7a0', 32);
+          const p = this.at(e.x, e.y);
+          this.popText(p.x, this.field.laneMidY - 140, e.repaired ? '防壁 修理' : '防壁！', '#d9c7a0', 32);
           break;
         case 'bossJam': {
           const s = this.sprites.get(e.id);
@@ -149,8 +173,17 @@ export class BattleView {
   private create(f: Fighter): FighterSprite {
     const key = f.side === 'ally' ? `unit_${f.kind}` : `enemy_${f.kind}`;
     const height = this.opt.displayHeight(f.side, f.kind) * (1 + (f.tier - 1) * this.opt.tierScaleStep);
-    const img = this.scene.add.image(f.x, f.y, key).setOrigin(0.5, 1);
-    img.setScale(height / img.height);
+    const p = this.at(f.x, f.y);
+    const img = this.scene.add.image(p.x, p.y, key).setOrigin(0.5, 1);
+    if (f.wall) {
+      // 横長の防壁の絵を、道をふさぐ向きに立てる（横向きの絵が届くまでの仮）
+      img.setAngle(90).setOrigin(0, 0.5);
+      img.setScale((this.field.laneDepth * this.opt.wallSpan) / img.width);
+    } else {
+      img.setScale(height / img.height);
+      const right = this.opt.faceRight(f.side, f.kind);
+      img.setFlipX(f.side === 'ally' ? right === false : right === true);
+    }
     if (f.side === 'ally' && f.tier >= 3) img.setTint(0xffe6a0);
     const barWidth = f.boss ? this.opt.bossBarWidth : f.wall ? this.opt.wallBarWidth : BAR_WIDTH;
     const barH = f.boss ? 10 : 5;
@@ -188,15 +221,15 @@ export class BattleView {
     return { name, reels, crosses, jamText, spinning: false };
   }
 
-  private syncBoss(b: BossParts, f: Fighter, barTop: number): void {
+  private syncBoss(b: BossParts, f: Fighter, x: number, barTop: number): void {
     const size = this.opt.bossReelSize;
     const depth = 1900;
     const reelY = barTop + 12 + size / 2;
-    b.name.setPosition(f.x, barTop - 6).setDepth(depth);
+    b.name.setPosition(x, barTop - 6).setDepth(depth);
     b.reels.forEach((r, i) => {
-      const x = f.x + (i - 1) * (size + 4);
-      r.setPosition(x, reelY).setDepth(depth);
-      b.crosses[i].setPosition(x, reelY).setDepth(depth + 1);
+      const rx = x + (i - 1) * (size + 4);
+      r.setPosition(rx, reelY).setDepth(depth);
+      b.crosses[i].setPosition(rx, reelY).setDepth(depth + 1);
       if (b.spinning) {
         const syms = this.opt.reelSymbols;
         r.setTexture(`sym_${syms[Math.floor(this.spinTick / 70 + i * 3) % syms.length]}`);
@@ -205,7 +238,7 @@ export class BattleView {
     });
     const jams = f.boss?.jams ?? 0;
     b.jamText.setText(jams > 0 ? `妨害×${jams}` : '');
-    b.jamText.setPosition(f.x + 1.5 * (size + 4) + 6, reelY).setDepth(depth);
+    b.jamText.setPosition(x + 1.5 * (size + 4) + 6, reelY).setDepth(depth);
   }
 
   private remove(id: number, s: FighterSprite): void {
