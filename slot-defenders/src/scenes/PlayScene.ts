@@ -85,6 +85,24 @@ type PreviewLook = PreviewConfig & {
   pad: number;
 };
 const previewCfg = presentationData.preview as unknown as PreviewLook;
+interface BonusFxLook {
+  title: string;
+  sub: string;
+  color: string;
+  stroke: string;
+  glow: string;
+  rays: string;
+  flash: number[];
+  shake: number[];
+  titleSize: number;
+  subSize: number;
+  holdMs: number;
+  coins: number;
+  coinMs: number;
+  rayCount: number;
+  rayAlpha: number;
+}
+const bonusFx = layout.bonusFx as unknown as Record<'big' | 'reg', BonusFxLook> & { windowGlowAlpha: number; windowPulseMs: number; frameWidth: number; pad: number; depthOver: number };
 const stageDefs = slotData.stages as Record<string, { name: string; image: string | null; tint: string }>;
 const symbols = symbolData.symbols as SymbolDef[];
 const units = unitData.units as (UnitDef & { displayHeight: number })[];
@@ -134,6 +152,8 @@ export class PlayScene extends Phaser.Scene {
   private cellRects: Phaser.Geom.Rectangle[][] = [];
   /** レバーの時点の予告（リール窓の光） */
   private previewGlow: Phaser.GameObjects.Graphics | null = null;
+  /** ボーナス中、リール窓のまわりを光らせ続ける */
+  private bonusGlow: Phaser.GameObjects.Graphics | null = null;
   /** リールごとの、止まったときに縁を光らせる行（レア役の決まった止まり方） */
   private rareGlow: ({ rows: number[]; symbol: string } | null)[] = [];
   private dialogue!: DialogueBox;
@@ -321,8 +341,10 @@ export class PlayScene extends Phaser.Scene {
     // 音：最初のタップで鳴らせるようにし、BGM を始める
     sfx.setVolume(getSettings(this.registry));
     sfx.unlockOn();
-    sfx.setBgmMode(this.machine.inBonus ? 'bonus' : 'normal');
+    const bonusNow = this.machine.bonusGame?.type ?? null;
+    sfx.setBgmMode(bonusNow === 'big' ? 'big' : bonusNow ? 'bonus' : 'normal');
     sfx.startBgm();
+    if (bonusNow) this.setBonusGlow(bonusNow);
 
     this.upgradePanel = new UpgradePanel(
       this,
@@ -815,8 +837,8 @@ export class PlayScene extends Phaser.Scene {
     for (const win of result.lineWins) {
       const role = roleById.get(win.role);
       if (role?.bonus) {
+        // 音は bonusStart のジングルで鳴らす
         this.fx.showRole(`${role.name}！`, '#ffd34d');
-        sfx.play('bonus');
       } else if (role && rareRoles.has(role.id)) {
         this.fx.showRole(role.name, '#bfe4ff');
         sfx.play('rare');
@@ -923,7 +945,7 @@ export class PlayScene extends Phaser.Scene {
   private handleMachineEvents(events: readonly MachineEvent[]): void {
     for (const e of events) {
       if (e.type === 'notice') sfx.play('notice');
-      if (e.type === 'bonusStart') sfx.setBgmMode('bonus');
+      if (e.type === 'bonusStart') sfx.setBgmMode(e.bonus === 'big' ? 'big' : 'bonus');
       if (e.type === 'bonusEnd') sfx.setBgmMode('normal');
       switch (e.type) {
         case 'stage':
@@ -946,17 +968,16 @@ export class PlayScene extends Phaser.Scene {
           this.say('notice');
           break;
         case 'bonusStart': {
-          // ボーナスの始まり：台と戦場がそろって揺れ、光る
-          const [ms, k] = (layout.battleView.attack.shake as Record<string, number[]>).bonus;
-          this.cameras.main.shake(ms, k);
-          this.field.camera.shake(ms, k);
-          this.field.camera.flash(400, 255, 210, 90);
+          // ボーナスの始まり：ジングル、画面いっぱいの題字、光の筋、金貨の雨。ボーナス中はリール窓が光り続ける
+          sfx.playJingle(e.bonus);
           this.setLamp(false);
-          this.showBanner(e.bonus === 'big' ? '七の刻' : '蒸気噴出', e.bonus === 'big' ? '#ffd34d' : '#9fe8e0');
+          this.celebrateBonus(e.bonus);
+          this.setBonusGlow(e.bonus);
           this.say(e.bonus === 'big' ? 'bigStart' : 'regStart');
           break;
         }
         case 'bonusEnd':
+          this.setBonusGlow(null);
           this.showBanner(`${e.bonus === 'big' ? '七の刻' : '蒸気噴出'} 終了`, '#f0d9a8');
           this.say('bonusEnd');
           break;
@@ -964,6 +985,103 @@ export class PlayScene extends Phaser.Scene {
           break;
       }
     }
+  }
+
+  /** ボーナス開幕の祝い：白い光 → 揺れ → 光の筋の上に題字が飛びこむ → 金貨が降る */
+  private celebrateBonus(type: 'big' | 'reg'): void {
+    const c = bonusFx[type];
+    const W = layout.gameWidth;
+    const H = layout.gameHeight;
+    const depth = HUD_DEPTH + bonusFx.depthOver;
+    const [fr, fg, fb] = c.flash;
+    this.cameras.main.flash(350, fr, fg, fb);
+    this.field.camera.flash(600, fr, fg, fb);
+    this.cameras.main.shake(c.shake[0], c.shake[1]);
+    this.field.camera.shake(c.shake[0], c.shake[1]);
+
+    // 光の筋（回りながら広がる）
+    const rays = this.add.graphics({ x: W / 2, y: H / 2 }).setDepth(depth).setBlendMode(Phaser.BlendModes.ADD);
+    const R = Math.hypot(W, H) / 2;
+    const step = (Math.PI * 2) / c.rayCount;
+    rays.fillStyle(Number(c.rays), c.rayAlpha);
+    for (let i = 0; i < c.rayCount; i++) {
+      const a = i * step;
+      rays.fillTriangle(0, 0, Math.cos(a) * R, Math.sin(a) * R, Math.cos(a + step * 0.45) * R, Math.sin(a + step * 0.45) * R);
+    }
+    rays.setScale(0.2).setAlpha(0);
+    this.tweens.add({ targets: rays, scale: 1, alpha: 1, duration: 300, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: rays, angle: 40, duration: c.holdMs + 900 });
+    this.tweens.add({ targets: rays, alpha: 0, delay: c.holdMs, duration: 600, onComplete: () => rays.destroy() });
+
+    // 題字（大きく飛びこんで、少し揺れて、消える）
+    const title = this.add
+      .text(W / 2, H / 2 - 20, c.title, { fontFamily: FONT_DISPLAY, fontSize: `${c.titleSize}px`, color: c.color, stroke: c.stroke, strokeThickness: 16 })
+      .setOrigin(0.5)
+      .setDepth(depth + 1)
+      .setShadow(0, 0, c.color, 24, true, true)
+      .setScale(3)
+      .setAlpha(0);
+    const sub = this.add
+      .text(W / 2, H / 2 + c.titleSize * 0.55, c.sub, { fontFamily: FONT_DISPLAY, fontSize: `${c.subSize}px`, color: '#fff4d6', stroke: '#000', strokeThickness: 8 })
+      .setOrigin(0.5)
+      .setDepth(depth + 1)
+      .setAlpha(0);
+    this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 320, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: title, scale: 1.06, delay: 320, duration: 160, yoyo: true, repeat: 2 });
+    this.tweens.add({ targets: sub, alpha: 1, y: sub.y - 10, delay: 260, duration: 260 });
+    this.tweens.add({ targets: [title, sub], alpha: 0, scale: 1.3, delay: c.holdMs, duration: 450, onComplete: () => (title.destroy(), sub.destroy()) });
+
+    // 金貨の雨
+    if (!this.textures.exists('fx_goldcoin')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0x8a5a10).fillCircle(12, 12, 12);
+      g.fillStyle(0xffd34d).fillCircle(12, 12, 10);
+      g.fillStyle(0xfff0a0).fillCircle(9, 9, 4);
+      g.generateTexture('fx_goldcoin', 24, 24);
+      g.destroy();
+    }
+    const em = this.add
+      .particles(0, -20, 'fx_goldcoin', {
+        x: { min: 0, max: W },
+        speedY: { min: 200, max: 420 },
+        speedX: { min: -60, max: 60 },
+        gravityY: 600,
+        scaleX: { start: 1, end: 0.2, ease: 'Sine.easeInOut' },
+        scaleY: 1,
+        rotate: { min: 0, max: 360 },
+        lifespan: 1600,
+        frequency: c.coinMs / c.coins,
+        quantity: 1,
+      })
+      .setDepth(depth - 1);
+    this.time.delayedCall(c.coinMs, () => em.stop());
+    this.time.delayedCall(c.coinMs + 1800, () => em.destroy());
+
+    // 告知ランプを激しく点滅させる
+    this.noticeLamp.setVisible(true).setAlpha(1);
+    this.tweens.add({ targets: this.noticeLamp, alpha: 0.1, duration: 90, yoyo: true, repeat: Math.round(c.holdMs / 180), onComplete: () => this.noticeLamp.setVisible(false) });
+  }
+
+  /** ボーナス中のリール窓の光（null で消す） */
+  private setBonusGlow(type: 'big' | 'reg' | null): void {
+    if (this.bonusGlow) {
+      this.tweens.killTweensOf(this.bonusGlow);
+      this.bonusGlow.destroy();
+      this.bonusGlow = null;
+    }
+    if (!type) return;
+    const c = Number(bonusFx[type].glow);
+    const all = this.cellRects.flat();
+    const pad = bonusFx.pad;
+    const left = Math.min(...all.map((r) => r.x)) - pad;
+    const top = Math.min(...all.map((r) => r.y)) - pad;
+    const right = Math.max(...all.map((r) => r.right)) + pad;
+    const bottom = Math.max(...all.map((r) => r.bottom)) + pad;
+    const g = this.add.graphics().setDepth(HUD_DEPTH - 3).setBlendMode(Phaser.BlendModes.ADD);
+    g.fillStyle(c, bonusFx.windowGlowAlpha).fillRect(left, top, right - left, bottom - top);
+    g.lineStyle(bonusFx.frameWidth, c, 0.9).strokeRect(left, top, right - left, bottom - top);
+    this.tweens.add({ targets: g, alpha: { from: 0.4, to: 1 }, duration: bonusFx.windowPulseMs, yoyo: true, repeat: -1 });
+    this.bonusGlow = g;
   }
 
   /** 演出を見せて、戦場に事件を起こす */
