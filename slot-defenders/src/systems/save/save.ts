@@ -37,8 +37,13 @@ export interface RunSave {
   runStartFloor: number;
   midKills: number;
   bigKills: number;
-  /** 階層をまたいで残るユニット */
+  /** 階層をまたいで残るユニット（行軍では使わない） */
   allies: SavedAlly[];
+  /** 行軍：届いた距離・中継の釜の位置・始めた位置（m）、排出の天井の数え */
+  distanceM?: number;
+  relayM?: number;
+  runStartM?: number;
+  sinceHigh?: number;
 }
 
 /** 残るユニット：種類・ランク・吸収で強くなった倍率 */
@@ -122,6 +127,10 @@ function run(v: unknown, opt: ParseOptions): RunSave | null {
     midKills: int(v.midKills, 0),
     bigKills: int(v.bigKills, 0),
     allies: allies(v.allies, opt),
+    ...(typeof v.distanceM === 'number' ? { distanceM: int(v.distanceM, 0) } : {}),
+    ...(typeof v.relayM === 'number' ? { relayM: int(v.relayM, 0) } : {}),
+    ...(typeof v.runStartM === 'number' ? { runStartM: int(v.runStartM, 0) } : {}),
+    ...(typeof v.sinceHigh === 'number' ? { sinceHigh: int(v.sinceHigh, 0) } : {}),
   };
 }
 

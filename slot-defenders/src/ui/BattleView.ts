@@ -248,6 +248,17 @@ export class BattleView {
           const p = this.at(e.x, e.y);
           this.popText(p.x, this.field.laneMidY - 140, e.repaired ? '防壁 修理' : '防壁！', '#d9c7a0', 32);
           break;
+        case 'skill':
+          this.playSkill(e);
+          break;
+        case 'rally':
+          this.field.camera.flash(220, 120, 255, 230);
+          for (const sp of this.sprites.values()) {
+            if (!sp.kind) continue;
+            this.ring(sp.img.x, sp.img.y - sp.height * 0.4, 46, 0x60e0d0);
+          }
+          this.popText(this.field.viewCenterX, this.field.laneMidY - 220, '全軍 攻撃上昇！', '#9fe8e0', 40);
+          break;
         case 'bossJam': {
           const s = this.sprites.get(e.id);
           if (s) this.popText(s.img.x, s.img.y - s.height / 2, '妨害！', '#9fd3ff', 34);
@@ -627,6 +638,82 @@ export class BattleView {
           break;
         }
       }
+    });
+  }
+
+  /** 戦闘中の回転で出た技：撃ったユニット（いなければ拠点）から、当たった敵へ一斉に */
+  private playSkill(e: Extract<BattleEvent, { type: 'skill' }>): void {
+    const style: AttackStyle = this.opt.attack.styles[e.kind] ?? 'gun';
+    const srcs = e.from.map((f) => {
+      const sp = f.id ? this.sprites.get(f.id) : undefined;
+      if (sp) {
+        sp.kickAt = 0;
+        return { x: sp.img.x, y: sp.img.y - sp.height * 0.55 };
+      }
+      return { x: this.field.baseWorldX + 60, y: this.field.laneMidY - 90 };
+    });
+    const tgt = e.hits.map((h) => {
+      const sp = this.sprites.get(h.id);
+      const th = sp?.height ?? 80;
+      const p = sp ? { x: sp.img.x, y: sp.img.y } : this.at(h.x, h.y);
+      return { id: h.id, x: p.x, y: p.y - th * 0.5, top: p.y - th, damage: h.damage };
+    });
+    // 技の名前を戦場に大きく
+    const first = tgt[0];
+    const labelX = first ? first.x : this.field.viewCenterX;
+    this.popText(labelX, (first?.top ?? this.field.laneMidY - 160) - 50, `${e.name}！`, '#ffd36b', 38);
+    this.onStrike?.(style, 'ally');
+    const A = this.opt.attack;
+    const hitOne = (t: (typeof tgt)[number], i: number) => {
+      const sp = this.sprites.get(t.id);
+      if (sp) sp.hitAt = 0;
+      this.damageText(t.x, t.top, t.damage, true);
+      if (i === 0) this.shake(style === 'cannon' || style === 'swing' ? 'boss' : 'cannon');
+    };
+    tgt.forEach((t, i) => {
+      const s = srcs[i % srcs.length];
+      const delay = i * 70;
+      this.scene.time.delayedCall(delay, () => {
+        switch (style) {
+          case 'cannon':
+            this.muzzleFlash(s.x, s.y, 0xffa040, 2.2);
+            this.shell(s.x, s.y, t.x, t.y);
+            this.scene.time.delayedCall(A.shellMs, () => {
+              this.explosion(t.x, t.y, Math.max(70, e.radius));
+              hitOne(t, i);
+            });
+            break;
+          case 'zap': {
+            // 連鎖：1体目は撃ったものから、2体目からは前の敵から
+            const p = i === 0 ? s : tgt[i - 1];
+            this.lightning(p.x, p.y, t.x, t.y);
+            this.ring(t.x, t.y, 50, 0x9fd3ff);
+            hitOne(t, i);
+            break;
+          }
+          case 'swing':
+            this.slash(t.x, t.y, 1, 2.4, 0xffe8a0);
+            this.slash(t.x, t.y - 20, -1, 2, 0xffffff);
+            this.burst(t.x, t.y, { count: 18, colors: [0xffe08a, 0xffffff, 0xff9a50], speed: 240, size: 5, life: 380, gravity: 200 });
+            hitOne(t, i);
+            break;
+          default: {
+            // 銃・掃射：何発も撃ちこむ
+            const from = e.skillType === 'all' ? { x: t.x - 120, y: t.y - 260 } : s;
+            for (let k = 0; k < 3; k++) {
+              this.scene.time.delayedCall(k * 60, () => {
+                this.muzzleFlash(from.x, from.y, 0xffd36b, 1.2);
+                this.bullet(from.x, from.y, t.x + Phaser.Math.Between(-10, 10), t.y + Phaser.Math.Between(-12, 12), 0xfff0b0, A.bulletMs);
+              });
+            }
+            this.scene.time.delayedCall(A.bulletMs + 120, () => {
+              this.burst(t.x, t.y, { count: 10, colors: [0xffe08a, 0xffffff], speed: 150, size: 4, life: 260, gravity: 0 });
+              hitOne(t, i);
+            });
+            break;
+          }
+        }
+      });
     });
   }
 

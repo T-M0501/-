@@ -26,7 +26,7 @@ export interface MetaUpgradeDef extends Priced {
 }
 
 export interface MetaConfig {
-  gems: { floorMult: number; floorExponent: number; perMidBoss: number; perBigBoss: number };
+  gems: { floorMult: number; floorExponent: number; perMidBoss: number; perBigBoss: number; /** 倒れて戻ったときの倍率（自分で帰還すると1） */ deathRate?: number };
   carry: { baseRate: number; maxRate: number };
   /** 自分で転生できる到達階層 */
   manualMinFloor: number;
@@ -71,6 +71,8 @@ export interface RunSummary {
   coins: number;
   /** 自分から転生したか（拠点が壊れたのではなく） */
   manual: boolean;
+  /** 行軍で届いた距離（m。表示用） */
+  distanceM?: number;
 }
 
 export interface MetaModifiers {
@@ -103,7 +105,9 @@ export function gemsFor(cfg: MetaConfig, run: RunSummary): { floor: number; boss
   const g = cfg.gems;
   const floor = Math.floor(g.floorMult * Math.pow(Math.max(0, run.maxFloor - 1), g.floorExponent));
   const boss = run.midBosses * g.perMidBoss + run.bigBosses * g.perBigBoss;
-  return { floor, boss, total: floor + boss };
+  // 倒れて戻ったときは、自分で帰還したときより少ない
+  const rate = !run.manual && g.deathRate !== undefined ? g.deathRate : 1;
+  return { floor: Math.floor(floor * rate), boss: Math.floor(boss * rate), total: Math.floor(floor * rate) + Math.floor(boss * rate) };
 }
 
 export function metaModifiers(cfg: MetaConfig, levels: UpgradeLevels): MetaModifiers {
@@ -161,6 +165,7 @@ export function combineModifiers(run: Modifiers, meta: MetaModifiers, unitIds: r
     autoTimeMult: run.autoTimeMult,
     rankChance: run.rankChance,
     prepSpinsBonus: run.prepSpinsBonus,
+    skillMult: run.skillMult,
   };
 }
 

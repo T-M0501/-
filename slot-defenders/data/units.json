@@ -1,15 +1,20 @@
 {
   "units": [
     { "id": "infantry", "name": "蒸気歩兵", "image": "units/39_ally_steam_infantry_side.webp", "faceRight": true, "protoImage": "units/50_ally_steam_infantry_proto.webp", "displayHeight": 126,
-      "hp": 64, "atk": 13, "range": 150, "line": "mid", "keepAway": 0.5, "attackIntervalMs": 800, "speed": 70, "splash": 0 },
+      "hp": 64, "atk": 13, "range": 150, "line": "mid", "keepAway": 0.5, "attackIntervalMs": 800, "speed": 70, "splash": 0,
+      "skill": { "name": "一斉射撃", "type": "front", "mult": 3, "targets": 3 } },
     { "id": "heavy_mech", "name": "重装機兵", "image": "units/40_ally_heavy_mech_side.webp", "faceRight": true, "protoImage": "units/51_ally_heavy_mech_proto.webp", "displayHeight": 156,
-      "hp": 240, "atk": 22, "range": 44, "line": "front", "keepAway": 0, "attackIntervalMs": 1100, "speed": 45, "splash": 0 },
+      "hp": 240, "atk": 22, "range": 44, "line": "front", "keepAway": 0, "attackIntervalMs": 1100, "speed": 45, "splash": 0,
+      "skill": { "name": "鉄槌落とし", "type": "front", "mult": 6, "targets": 1, "knock": 120 } },
     { "id": "tesla", "name": "電撃技師", "image": "units/41_ally_tesla_engineer_side.webp", "faceRight": true, "protoImage": "units/52_ally_tesla_engineer_proto.webp", "displayHeight": 126,
-      "hp": 56, "atk": 11, "range": 150, "line": "mid", "keepAway": 0.5, "attackIntervalMs": 1000, "speed": 60, "splash": 60 },
+      "hp": 56, "atk": 11, "range": 150, "line": "mid", "keepAway": 0.5, "attackIntervalMs": 1000, "speed": 60, "splash": 60,
+      "skill": { "name": "連鎖放電", "type": "front", "mult": 2.2, "targets": 5 } },
     { "id": "drone", "name": "偵察ドローン", "image": "units/42_ally_recon_drone_side.webp", "faceRight": true, "protoImage": "units/53_ally_recon_drone_proto.webp", "displayHeight": 105,
-      "hp": 40, "atk": 6, "range": 170, "line": "back", "keepAway": 0.6, "attackIntervalMs": 400, "speed": 120, "splash": 0 },
+      "hp": 40, "atk": 6, "range": 170, "line": "back", "keepAway": 0.6, "attackIntervalMs": 400, "speed": 120, "splash": 0,
+      "skill": { "name": "空からの掃射", "type": "all", "mult": 3 } },
     { "id": "spider_tank", "name": "多脚戦車", "image": "units/43_ally_spider_tank_side.webp", "faceRight": true, "protoImage": "units/54_ally_spider_tank_proto.webp", "displayHeight": 138,
-      "hp": 128, "atk": 35, "range": 230, "line": "back", "keepAway": 0.6, "attackIntervalMs": 1600, "speed": 35, "splash": 45 }
+      "hp": 128, "atk": 35, "range": 230, "line": "back", "keepAway": 0.6, "attackIntervalMs": 1600, "speed": 35, "splash": 45,
+      "skill": { "name": "集中砲火", "type": "area", "mult": 3.5, "radius": 130 } }
   ],
   "tierNames": ["", "量産型", "改良型", "特注型", "試作型"]
 }

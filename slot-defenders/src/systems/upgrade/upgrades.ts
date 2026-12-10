@@ -1,7 +1,7 @@
 // 金貨で買う強化（その周の中だけ有効）。Phaserに依存しない。
 // 転生すると、レベルは0に戻る（金貨の一部だけが朝に残る。src/systems/meta/）
 
-export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed' | 'rankChance' | 'prepSpins';
+export type UpgradeKind = 'unitLevel' | 'maxUnits' | 'baseHp' | 'autoSpeed' | 'rankChance' | 'prepSpins' | 'skillPower';
 
 /** 値段の決まり（金貨の強化と、結晶の永久強化で共通） */
 export interface Priced {
@@ -23,6 +23,7 @@ export interface UpgradeDef extends Priced {
    * autoSpeed: 1レベルごとにオートの待ち時間に掛ける倍率（0.9 = 10%短く）
    * rankChance: 1レベルごとの、ユニットのランクがもう1つ上がる確率（0.04 = +4%）
    * prepSpins: 1レベルごとの、毎階層の準備で回せる回数の増加
+   * skillPower: 1レベルごとの、戦闘中の回転で出る技の威力の上乗せ（0.2 = +20%）
    */
   valuePerLevel: number;
 }
@@ -41,6 +42,8 @@ export interface Modifiers {
   rankChance: number;
   /** 毎階層の準備で回せる回数の増加 */
   prepSpinsBonus: number;
+  /** 戦闘中の回転で出る技の威力の倍率 */
+  skillMult: number;
 }
 
 export function levelOf(levels: UpgradeLevels, id: string): number {
@@ -72,7 +75,7 @@ export function buy(
 }
 
 export function computeModifiers(defs: readonly UpgradeDef[], levels: UpgradeLevels): Modifiers {
-  const m: Modifiers = { unitMult: {}, maxUnitsBonus: 0, baseHpBonus: 0, autoTimeMult: 1, rankChance: 0, prepSpinsBonus: 0 };
+  const m: Modifiers = { unitMult: {}, maxUnitsBonus: 0, baseHpBonus: 0, autoTimeMult: 1, rankChance: 0, prepSpinsBonus: 0, skillMult: 1 };
   for (const def of defs) {
     // 古いセーブで上限を超えたレベルがあっても、今の上限までとして扱う
     const lv = Math.min(levelOf(levels, def.id), def.maxLevel);
@@ -95,6 +98,9 @@ export function computeModifiers(defs: readonly UpgradeDef[], levels: UpgradeLev
       case 'prepSpins':
         m.prepSpinsBonus += def.valuePerLevel * lv;
         break;
+      case 'skillPower':
+        m.skillMult += def.valuePerLevel * lv;
+        break;
     }
   }
   return m;
@@ -115,5 +121,7 @@ export function describeEffect(def: UpgradeDef, level: number): string {
       return `ランクが上がる確率 +${Math.round(def.valuePerLevel * level * 100)}%`;
     case 'prepSpins':
       return `準備の回数 +${def.valuePerLevel * level}`;
+    case 'skillPower':
+      return `技の威力 +${Math.round(def.valuePerLevel * level * 100)}%`;
   }
 }

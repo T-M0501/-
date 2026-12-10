@@ -25,8 +25,8 @@ interface BgmPattern {
   bass: (number | null)[];
   bassGain: number;
   bassWave: OscillatorType;
-  /** 分散和音：和音の何番目の音を鳴らすか（3つより大きい番号は1オクターブ上） */
-  arpShape: number[];
+  /** 分散和音：和音の何番目の音を鳴らすか（3つより大きい番号は1オクターブ上。null は休み） */
+  arpShape: (number | null)[];
   arpOct: number;
   arpGain: number;
   arpWave: OscillatorType;
@@ -35,6 +35,10 @@ interface BgmPattern {
   lead: (number | null)[];
   leadGain: number;
   leadWave: OscillatorType;
+  /** 音色の明るさ（ローパスの周波数）。低いほどこもった暗い音。省略すると元の値 */
+  padFilter?: number;
+  arpFilter?: number;
+  leadFilter?: number;
   /** ドラム（1小節ぶん）：x=打つ、o=長く、-=休み */
   kick: string;
   snare: string;
@@ -271,19 +275,21 @@ class Sfx {
       const chord = p.chords[Math.floor(i / 8) % p.chords.length];
       // 和音（小節の頭で、ゆっくり立ち上がって1小節のばす）
       if (inBar === 0 && p.padGain > 0) {
-        for (const c of chord) for (const det of [-6, 6]) this.tone(out, 'sawtooth', hz(c + p.padOct) * Math.pow(2, det / 1200), at, stepDur * 8, p.padGain, 900, stepDur * 2);
+        for (const c of chord) for (const det of [-6, 6]) this.tone(out, 'sawtooth', hz(c + p.padOct) * Math.pow(2, det / 1200), at, stepDur * 8, p.padGain, p.padFilter ?? 900, stepDur * 2);
       }
       const bass = p.bass[i % p.bass.length];
       if (bass !== null) this.tone(out, p.bassWave, hz(bass), at, stepDur * 0.95, p.bassGain, 700, 0.01);
       const k = p.arpShape[i % p.arpShape.length];
-      const arp = chord[k % chord.length] + 12 * Math.floor(k / chord.length) + p.arpOct;
-      this.tone(out, p.arpWave, hz(arp), at, stepDur * 0.7, p.arpGain, 1800, 0.005);
+      if (k !== null) {
+        const arp = chord[k % chord.length] + 12 * Math.floor(k / chord.length) + p.arpOct;
+        this.tone(out, p.arpWave, hz(arp), at, stepDur * 0.7, p.arpGain, p.arpFilter ?? 1800, 0.005);
+      }
       const lead = p.lead[i % p.lead.length];
       if (lead !== null) {
         // 次の音までのばす（最大4段）
         let hold = 1;
         while (hold < 4 && p.lead[(i + hold) % p.lead.length] === null) hold++;
-        this.tone(out, p.leadWave, hz(lead), at, stepDur * (hold - 0.1), p.leadGain, 2400, 0.02);
+        this.tone(out, p.leadWave, hz(lead), at, stepDur * (hold - 0.1), p.leadGain, p.leadFilter ?? 2400, 0.02);
       }
       const m = p.drumMult;
       if (p.kick[inBar] === 'x') this.drum(out, 'kick', at, m);

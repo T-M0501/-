@@ -38,10 +38,17 @@ describe('結晶の獲得量', () => {
   });
 
   it('倒したボスの分が足される', () => {
-    const base = gemsFor(cfg, run(10)).total;
-    const r = gemsFor(cfg, run(10, { midBosses: 1, bigBosses: 1 }));
+    const base = gemsFor(cfg, run(10, { manual: true })).total;
+    const r = gemsFor(cfg, run(10, { manual: true, midBosses: 1, bigBosses: 1 }));
     expect(r.boss).toBe(cfg.gems.perMidBoss + cfg.gems.perBigBoss);
     expect(r.total).toBe(base + r.boss);
+  });
+
+  it('倒れて戻ると、自分で帰還したときより少ない（deathRate）', () => {
+    const manual = gemsFor(cfg, run(10, { manual: true, midBosses: 1 })).total;
+    const death = gemsFor(cfg, run(10, { manual: false, midBosses: 1 })).total;
+    expect(death).toBeLessThan(manual);
+    expect(death).toBeCloseTo(manual * cfg.gems.deathRate!, -1);
   });
 });
 
@@ -125,7 +132,7 @@ describe('永久強化', () => {
     const levels = { [def('allUnits').id]: 2, [def('maxUnits').id]: 1, [def('baseHp').id]: 1 };
     const m = metaModifiers(cfg, levels);
     const c = combineModifiers(
-      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9, rankChance: 0, prepSpinsBonus: 0 },
+      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9, rankChance: 0, prepSpinsBonus: 0, skillMult: 1.4 },
       m,
       ['infantry', 'drone'],
     );

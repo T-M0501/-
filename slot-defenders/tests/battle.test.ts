@@ -4,6 +4,7 @@ import {
   Battle,
   enemyCountForFloor,
   floorScale,
+  groupSizeForFloor,
   pickEnemy,
   type BattleConfig,
   type BossConfig,
@@ -247,5 +248,92 @@ describe('立ち位置（前衛・中衛・後衛）', () => {
     const before = tank.y;
     b.step(100);
     expect(tank.y).toBeGreaterThan(before);
+  });
+});
+
+describe('戦闘中の回転で出る技', () => {
+  /** 敵が数体出たところまで進める（準備なし） */
+  function withEnemies(seed = 3): Battle {
+    const b = new Battle(cfg, units, enemies, createRng(seed));
+    for (let t = 0; t < 60_000 && b.fighters.filter((f) => f.side === 'enemy').length < 3; t += 50) b.step(50);
+    return b;
+  }
+  const foes = (b: Battle) => b.fighters.filter((f) => f.side === 'enemy');
+
+  it('どのユニットにも技がある', () => {
+    for (const u of units) expect(u.skill, u.id).toBeTruthy();
+  });
+
+  it('準備中は技が出ない', () => {
+    const b = new Battle({ ...cfg, prep: { spins: 3 } }, units, enemies, createRng(1));
+    b.enablePrep(3);
+    expect(b.inPrep).toBe(true);
+    expect(b.castSkill('infantry', 1)).toBe(0);
+  });
+
+  it('一斉射撃は拠点に近い敵から targets 体に当たり、威力は味方の攻撃の合計 × mult', () => {
+    const b = withEnemies();
+    const ally = b.spawnUnit('infantry', 1)!;
+    const def = units.find((u) => u.id === 'infantry')!.skill!;
+    const list = foes(b).sort((a, c) => c.y - a.y);
+    const before = list.map((f) => f.hp);
+    b.step(0);
+    const hit = b.castSkill('infantry', 1);
+    expect(hit).toBe(Math.min(def.targets!, list.length));
+    expect(before[0] - list[0].hp).toBeCloseTo(ally.atk * def.mult);
+    const ev = b.step(0).find((e) => e.type === 'skill');
+    expect(ev).toMatchObject({ type: 'skill', kind: 'infantry', name: def.name });
+  });
+
+  it('線が多いほど強い。味方がいなければ拠点から弱く撃つ', () => {
+    const b = withEnemies();
+    const f = foes(b).sort((a, c) => c.y - a.y)[0];
+    f.hp = 1e9;
+    const def = units.find((u) => u.id === 'infantry')!;
+    b.castSkill('infantry', 1);
+    const one = 1e9 - f.hp;
+    expect(one).toBeCloseTo(def.atk * cfg.skills!.absentMult * def.skill!.mult);
+    f.hp = 1e9;
+    b.castSkill('infantry', 3);
+    expect(1e9 - f.hp).toBeCloseTo(one * (1 + cfg.skills!.linesBonus * 2));
+  });
+
+  it('掃射は敵全員に当たる', () => {
+    const b = withEnemies();
+    expect(b.castSkill('drone', 1)).toBe(foes(b).length);
+  });
+
+  it('7の線：しばらく味方の攻撃が上がり、時間がたつと戻る', () => {
+    const b = withEnemies();
+    const f = foes(b)[0];
+    f.hp = 1e9;
+    b.castSkill('infantry', 1);
+    const normal = 1e9 - f.hp;
+    b.rally(1);
+    expect(b.rallyMs).toBe(cfg.skills!.rally.durationMs);
+    f.hp = 1e9;
+    b.castSkill('infantry', 1);
+    expect(1e9 - f.hp).toBeCloseTo(normal);
+    // 味方がいれば上がる
+    const ally = b.spawnUnit('infantry', 1)!;
+    f.hp = 1e9;
+    b.castSkill('infantry', 1);
+    expect(1e9 - f.hp).toBeCloseTo(ally.atk * (1 + cfg.skills!.rally.atkBonus) * units[0].skill!.mult);
+    b.step(cfg.skills!.rally.durationMs + 10);
+    expect(b.rallyMs).toBe(0);
+  });
+});
+
+describe('敵の群れ', () => {
+  it('深い階層ほど、まとまって出てくる（上限あり）', () => {
+    const f = cfg.floor;
+    expect(groupSizeForFloor(cfg, 1)).toBe(f.groupBase);
+    expect(groupSizeForFloor(cfg, 1 + f.groupEvery!)).toBe(f.groupBase! + 1);
+    expect(groupSizeForFloor(cfg, 999)).toBe(f.groupMax);
+  });
+  it('1度に群れの数だけ出る', () => {
+    const b = new Battle(cfg, units, enemies, createRng(5));
+    const ev = run(b, cfg.floor.startDelayMs + 100);
+    expect(ev.filter((e) => e.type === 'spawn' && e.fighter.side === 'enemy')).toHaveLength(groupSizeForFloor(cfg, 1));
   });
 });

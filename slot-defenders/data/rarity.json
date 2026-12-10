@@ -4,5 +4,17 @@
   "rankByLines": [1, 1, 2, 3, 4],
   "wildLineRankBonus": 1,
   "jackpotRank": 4,
-  "baseMaxRank": 2
+  "baseMaxRank": 2,
+  "summon": {
+    "_note": "排出（docs/march-spec.md）。rankWeights は出目の良さごとの★1〜★4の重み（先頭の0は使わない）。天井：★3以上が every 回出なければ次はかならず★3以上（開放していなければ出せる最高）",
+    "cost": { "base": 20, "growthPer100m": 0.12 },
+    "rankWeights": {
+      "hazure": [0, 80, 17, 3, 0],
+      "small":  [0, 60, 32, 7, 1],
+      "rare":   [0, 30, 45, 20, 5],
+      "bonus":  [0, 0, 40, 45, 15]
+    },
+    "pity": { "every": 10, "minRank": 3 },
+    "jackpotRank": 4
+  }
 }

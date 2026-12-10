@@ -290,8 +290,8 @@ export class RebirthScene extends Phaser.Scene {
     const r = this.run;
     const bosses = r.midBosses + r.bigBosses > 0 ? `　ボス撃破 ${r.midBosses + r.bigBosses}` : '';
     const lines = [
-      `転生 ${o.state.rebirths} 回目　到達 階層 ${r.maxFloor}（最高 ${o.state.bestFloor}）${bosses}`,
-      `蒸気結晶 +${o.gained.total}（階層 +${o.gained.floor}${o.gained.boss > 0 ? `／ボス +${o.gained.boss}` : ''}）　朝に残る金貨 ${o.carried}`,
+      `転生 ${o.state.rebirths} 回目　到達 ${r.distanceM ?? (r.maxFloor - 1) * 100}m${r.manual ? '（帰還）' : ''}${bosses}`,
+      `蒸気結晶 +${o.gained.total}（距離 +${o.gained.floor}${o.gained.boss > 0 ? `／ボス +${o.gained.boss}` : ''}${r.manual ? '' : '・倒れて戻ると少ない'}）　朝に残る金貨 ${o.carried}`,
     ];
     const style = {
       fontFamily: FONT,

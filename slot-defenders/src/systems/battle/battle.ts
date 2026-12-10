@@ -22,6 +22,33 @@ export interface UnitDef extends CombatStats {
   line?: UnitLine;
   /** 敵が射程のこの割合より近づいたら、下がって間合いを取る（0 や省略なら下がらない） */
   keepAway?: number;
+  /** 戦闘中の回転で、この図柄の線が揃ったときに出す技 */
+  skill?: SkillDef;
+}
+
+/**
+ * 技の当て方。front：拠点に近い敵から targets 体、area：いちばん前の敵のまわり radius、all：敵全員
+ * 威力は「その種類の味方の攻撃の合計 × mult」。knock は当たった敵を押し戻す距離
+ */
+export interface SkillDef {
+  name: string;
+  type: 'front' | 'area' | 'all';
+  mult: number;
+  targets?: number;
+  radius?: number;
+  knock?: number;
+}
+
+/** 戦闘中の回転で出る技の決まり */
+export interface SkillConfig {
+  /** 同じ図柄の線が1本ふえるごとの威力の上乗せ（0.5 = +50%） */
+  linesBonus: number;
+  /** その種類の味方が戦場にいないときの威力（ユニットの元の攻撃 × absentMult。拠点から撃つ） */
+  absentMult: number;
+  /** 7の線：味方全員の攻撃を atkBonus ふやす（durationMs のあいだ）、体力を heal 回復 */
+  rally: { atkBonus: number; durationMs: number; heal: number };
+  /** 大当たり：全種類の技を jackpotMult 倍で */
+  jackpotMult: number;
 }
 
 export interface EnemyDef extends CombatStats {
@@ -83,6 +110,10 @@ export interface BattleConfig {
   prep?: { spins: number };
   /** 満員のときの吸収：格を上げられないときに、体力と攻撃を何割ふやすか */
   absorb: { statBonus: number };
+  /** 戦闘中の回転で出る技（無ければ技は出ない） */
+  skills?: SkillConfig;
+  /** 戦闘の速さ（PlayScene が step に渡す時間に掛ける。1 が元の速さ） */
+  speed?: number;
   /** 階層をクリアしたときの金貨（深い階層ほど増える：PlayScene が floorCoinScale を掛ける） */
   clearCoins?: number;
   baseHp: number;
@@ -101,6 +132,10 @@ export interface BattleConfig {
     enemyCountPerFloor: number;
     enemyCountMax: number;
     spawnIntervalMs: number;
+    /** 1度に出てくる敵の数：groupBase ＋ groupEvery 階層ごとに1（最大 groupMax） */
+    groupBase?: number;
+    groupEvery?: number;
+    groupMax?: number;
     hpGrowthPerFloor: number;
     atkGrowthPerFloor: number;
     coinGrowthPerFloor: number;
@@ -161,7 +196,22 @@ export type BattleEvent =
   | { type: 'prepStart'; floor: number; spins: number }
   | { type: 'prepEnd'; floor: number }
   | { type: 'merge'; id: number; tier: number }
-  | { type: 'absorb'; id: number };
+  | { type: 'absorb'; id: number }
+  | {
+      type: 'skill';
+      kind: string;
+      name: string;
+      /** 技を撃ったもの（味方がいなければ拠点の位置） */
+      from: { id: number; x: number; y: number }[];
+      hits: { id: number; x: number; y: number; damage: number }[];
+      skillType: SkillDef['type'];
+      radius: number;
+    }
+  | { type: 'rally'; ms: number; heal: number }
+  // 行軍（march.ts）だけで使う
+  | { type: 'relayMoved'; pos: number; m: number }
+  | { type: 'milestone'; m: number }
+  | { type: 'bossDown'; bossType: BossType; m: number };
 
 export type BattleState = 'prep' | 'starting' | 'fighting' | 'cleared' | 'defeated';
 
@@ -189,6 +239,14 @@ export function floorScale(cfg: BattleConfig, floor: number): { hp: number; atk:
     atk: Math.pow(1 + cfg.floor.atkGrowthPerFloor, n),
     coins: Math.pow(1 + cfg.floor.coinGrowthPerFloor, n),
   };
+}
+
+/** 1度に出てくる敵の数（groupBase ＋ groupEvery 階層ごとに1、最大 groupMax） */
+export function groupSizeForFloor(cfg: BattleConfig, floor: number): number {
+  const f = cfg.floor;
+  if (!f.groupBase) return 1;
+  const extra = f.groupEvery ? Math.floor((floor - 1) / f.groupEvery) : 0;
+  return Math.max(1, Math.min(f.groupMax ?? Infinity, f.groupBase + extra));
 }
 
 /** その階層がボスの階層なら種類を返す（大ボスが優先） */
@@ -281,6 +339,68 @@ export class Battle {
 
   /** 溜まっているガラクタの数（防壁を積むと減る） */
   junk = 0;
+
+  /** 7の線で味方の攻撃が上がっている残り時間 */
+  rallyMs = 0;
+
+  /** 戦闘中（敵が来ている）か。準備中・クリア後・敗北後は false */
+  get fighting(): boolean {
+    return this.state === 'fighting' || this.state === 'starting';
+  }
+
+  // ---------- 戦闘中の回転で出る技 ----------
+
+  /**
+   * 技を撃つ。kind の味方全員の攻撃の合計 × mult × 線の本数の上乗せ × power。
+   * 味方がいなければ、拠点からユニットの元の攻撃 × absentMult で撃つ。当たった数を返す
+   */
+  castSkill(kind: string, lines: number, power = 1): number {
+    const sk = this.cfg.skills;
+    const def = this.units.find((u) => u.id === kind);
+    if (!sk || !def?.skill || !this.fighting) return 0;
+    const skill = def.skill;
+    const casters = this.fighters.filter((f) => f.side === 'ally' && !f.wall && f.kind === kind && f.hp > 0);
+    const baseAtk =
+      casters.length > 0
+        ? casters.reduce((n, f) => n + this.atkOf(f), 0)
+        : def.atk * (this.unitMult[kind] ?? 1) * sk.absentMult;
+    const dmg = baseAtk * skill.mult * (1 + sk.linesBonus * Math.max(0, lines - 1)) * power;
+    const foes = this.fighters.filter((f) => f.side === 'enemy' && f.hp > 0);
+    // 拠点に近い敵から
+    foes.sort((a, b) => b.y - a.y);
+    let targets: Fighter[];
+    if (skill.type === 'all') targets = foes;
+    else if (skill.type === 'area') {
+      const c = foes[0];
+      const r = skill.radius ?? 100;
+      targets = c ? foes.filter((f) => Math.hypot(f.x - c.x, f.y - c.y) <= r) : [];
+    } else targets = foes.slice(0, Math.max(1, skill.targets ?? 1));
+    const hits = targets.map((f) => {
+      f.hp -= dmg;
+      if (skill.knock && !f.boss) f.y = Math.max(this.cfg.field.enemySpawnY, f.y - skill.knock);
+      return { id: f.id, x: f.x, y: f.y, damage: dmg };
+    });
+    const from =
+      casters.length > 0
+        ? casters.map((f) => ({ id: f.id, x: f.x, y: f.y }))
+        : [{ id: 0, x: (this.cfg.field.laneLeft + this.cfg.field.laneRight) / 2, y: this.cfg.field.baseY }];
+    this.pending.push({ type: 'skill', kind, name: skill.name, from, hits, skillType: skill.type, radius: skill.radius ?? 0 });
+    return hits.length;
+  }
+
+  /** 7の線：味方全員の攻撃を上げ、体力を少し戻す（重ねると時間がのびる） */
+  rally(count = 1): void {
+    const r = this.cfg.skills?.rally;
+    if (!r || !this.fighting || count <= 0) return;
+    this.rallyMs = Math.max(this.rallyMs, 0) + r.durationMs * count;
+    let healed = 0;
+    for (const f of this.fighters) {
+      if (f.side !== 'ally' || f.wall) continue;
+      f.hp = Math.min(f.maxHp, f.hp + f.maxHp * r.heal * count);
+      healed++;
+    }
+    this.pending.push({ type: 'rally', ms: this.rallyMs, heal: healed });
+  }
 
   // ---------- スロットの演出が起こす事件 ----------
 
@@ -571,6 +691,7 @@ export class Battle {
     this.isBossFloorNow = bossType !== null;
     this.bossPending = bossType;
     this.reservedJams = 0;
+    this.rallyMs = 0;
     const count = enemyCountForFloor(this.cfg, floor);
     this.toSpawn = bossType && this.bossCfg ? Math.round(count * this.bossCfg.minionRatio) : count;
     this.spawnTimer = 0;
@@ -630,6 +751,7 @@ export class Battle {
     }
 
     if (this.state === 'fighting') this.spawnEnemies(dtMs, events);
+    if (this.rallyMs > 0) this.rallyMs = Math.max(0, this.rallyMs - dtMs);
 
     for (const f of this.fighters) {
       if (f.hp > 0) this.act(f, dtMs, events);
@@ -672,18 +794,22 @@ export class Battle {
       this.bossPending = null;
       return;
     }
-    this.toSpawn--;
-    const def = pickEnemy(this.enemies, this.floor, this.rng);
+    // 深い階層ほど、まとまって押し寄せる
+    const group = Math.min(this.toSpawn, groupSizeForFloor(this.cfg, this.floor));
     const s = floorScale(this.cfg, this.floor);
-    const f = this.makeFighter('enemy', def.id, 1, def, {
-      hp: def.hp * s.hp,
-      atk: def.atk * s.atk,
-      aggro: def.aggroRange,
-      coins: Math.round(def.coins * s.coins),
-      y: this.cfg.field.enemySpawnY,
-    });
-    this.fighters.push(f);
-    events.push({ type: 'spawn', fighter: f });
+    for (let n = 0; n < group; n++) {
+      this.toSpawn--;
+      const def = pickEnemy(this.enemies, this.floor, this.rng);
+      const f = this.makeFighter('enemy', def.id, 1, def, {
+        hp: def.hp * s.hp,
+        atk: def.atk * s.atk,
+        aggro: def.aggroRange,
+        coins: Math.round(def.coins * s.coins),
+        y: this.cfg.field.enemySpawnY,
+      });
+      this.fighters.push(f);
+      events.push({ type: 'spawn', fighter: f });
+    }
   }
 
   private spawnBoss(type: BossType, events: BattleEvent[]): void {
@@ -862,11 +988,15 @@ export class Battle {
 
   /** 試作型が戦場にいれば、味方の攻撃が上がる */
   private atkOf(f: Fighter): number {
+    if (f.side !== 'ally') return f.atk;
+    let atk = f.atk;
+    const r = this.cfg.skills?.rally;
+    if (r && this.rallyMs > 0) atk *= 1 + r.atkBonus;
     const p = this.cfg.proto;
-    if (!p || f.side !== 'ally') return f.atk;
+    if (!p) return atk;
     const top = this.cfg.tierMultiplier.length - 1;
     const aura = this.fighters.some((o) => o.side === 'ally' && !o.wall && o.tier >= top && o.hp > 0);
-    return aura ? f.atk * (1 + p.auraAtk) : f.atk;
+    return aura ? atk * (1 + p.auraAtk) : atk;
   }
 
   private attack(f: Fighter, foe: Fighter, events: BattleEvent[]): void {

@@ -6,7 +6,7 @@ export interface ResultFxLayout {
   orbRadius: number;
   arcHeight: number;
   colors: { unit: string; coin: string; junk: string; jam: string };
-  role: { x: number; y: number; fontSize: number };
+  role: { x: number; y: number; fontSize: number; /** これより広い名前は縮める */ maxWidth?: number };
   junkGauge: { x: number; y: number; size: number; gap: number; fontSize: number };
 }
 
@@ -28,6 +28,8 @@ export class ResultFx {
     junkPerWall: number,
   ) {
     const G = L.junkGauge;
+    // 防壁を使わない（行軍）ときは、ゲージを出さない
+    if (junkPerWall <= 0) return;
     const label = scene.add
       .text(G.x, G.y, '防壁', { fontFamily: font, fontSize: `${G.fontSize}px`, color: '#d9c7a0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0, 0.5)
@@ -96,13 +98,15 @@ export class ResultFx {
       .text(R.x, R.y, name, { fontFamily: this.font, fontSize: `${R.fontSize}px`, color, stroke: '#000', strokeThickness: 8 })
       .setOrigin(0.5)
       .setDepth(this.depth + 6)
-      .setScale(0.4)
       .setAlpha(0);
+    // 長い名前は、スロット台の幅に収まるように縮める
+    const fit = Math.min(1, (R.maxWidth ?? 380) / t.width);
+    t.setScale(0.4 * fit);
     this.scene.tweens.chain({
       targets: t,
       tweens: [
-        { scale: 1.1, alpha: 1, duration: 180, ease: 'Back.easeOut' },
-        { scale: 1, duration: 500 },
+        { scale: 1.1 * fit, alpha: 1, duration: 180, ease: 'Back.easeOut' },
+        { scale: fit, duration: 500 },
         { alpha: 0, y: R.y - 30, duration: 300 },
       ],
       onComplete: () => t.destroy(),
