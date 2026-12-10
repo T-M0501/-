@@ -31,6 +31,10 @@ export interface MarchConfig {
     spawnAheadPx: number;
     /** 群れを置く間隔（m） */
     groupEveryM: number;
+    /** 最初の群れまでの距離（m）。無ければ groupEveryM */
+    firstGroupM?: number;
+    /** 1体が起きたとき、いっしょに起きる仲間の範囲（px） */
+    wakeRadiusPx?: number;
     groupBase: number;
     /** 100m ごとに群れが何体ふえるか */
     groupPer100m: number;
@@ -102,6 +106,8 @@ export class March {
   bigKills = 0;
   private nextId = 1;
   private nextGroupM: number;
+  /** 起きた敵（ユニットか釜に気づいた）。寝ている敵はその場で待つ */
+  private awake = new Set<number>();
   /** 次のボス（倒すまで先へ進めない）。出たら gateBossId が入る */
   private gate: { m: number; type: BossType };
   private gateBossId: number | null = null;
@@ -123,7 +129,7 @@ export class March {
     const start = Math.max(0, startM) * cfg.pxPerMeter;
     this.relayPos = start;
     this.maxFront = start;
-    this.nextGroupM = startM + cfg.enemies.groupEveryM;
+    this.nextGroupM = startM + (cfg.enemies.firstGroupM ?? cfg.enemies.groupEveryM);
     this.gate = nextBossAt(cfg, startM);
   }
 
@@ -260,15 +266,17 @@ export class March {
     if (!sk || !def?.skill || this.state !== 'marching') return 0;
     const skill = def.skill;
     const casters = this.fighters.filter((f) => f.side === 'ally' && f.kind === kind && f.hp > 0);
-    const baseAtk =
-      casters.length > 0 ? casters.reduce((n, f) => n + this.atkOf(f), 0) : def.atk * (this.unitMult[kind] ?? 1) * sk.absentMult;
+    if (casters.length === 0 && sk.absentMult <= 0) return 0; // その種類がいなければ撃てない
+    const sum = casters.reduce((n, f) => n + this.atkOf(f), 0);
+    const stacked = sk.casterStack === undefined ? sum : (sum / Math.max(1, casters.length)) * (1 + sk.casterStack * (casters.length - 1));
+    const baseAtk = casters.length > 0 ? stacked : def.atk * (this.unitMult[kind] ?? 1) * sk.absentMult;
     const dmg = baseAtk * skill.mult * (1 + sk.linesBonus * Math.max(0, lines - 1)) * power;
     // 前線に近い敵から
     const origin = this.front;
     const foes = this.fighters.filter((f) => f.side === 'enemy' && f.hp > 0);
     foes.sort((a, b) => Math.abs(this.pos(a) - origin) - Math.abs(this.pos(b) - origin));
     let targets: Fighter[];
-    if (skill.type === 'all') targets = foes.filter((f) => Math.abs(this.pos(f) - origin) < this.cfg.enemies.spawnAheadPx);
+    if (skill.type === 'all') targets = foes.filter((f) => Math.abs(this.pos(f) - origin) < (sk.allRangePx ?? this.cfg.enemies.spawnAheadPx));
     else if (skill.type === 'area') {
       const c = foes[0];
       const r = skill.radius ?? 100;
@@ -276,6 +284,7 @@ export class March {
     } else targets = foes.slice(0, Math.max(1, skill.targets ?? 1));
     const hits = targets.map((f) => {
       f.hp -= dmg;
+      if (!f.boss) this.wake(f); // 撃たれた敵は起きる
       if (skill.knock && !f.boss) f.y -= skill.knock;
       return { id: f.id, x: f.x, y: f.y, damage: dmg };
     });
@@ -283,6 +292,12 @@ export class March {
     const from = casters.length > 0 ? casters.map((f) => ({ id: f.id, x: f.x, y: f.y })) : [{ id: 0, x: mid, y: this.yOf(this.relayPos) }];
     this.pending.push({ type: 'skill', kind, name: skill.name, from, hits, skillType: skill.type, radius: skill.radius ?? 0 });
     return hits.length;
+  }
+
+  /** その種類の技を今撃てるか（戦場にいる、または不在でも撃てる設定） */
+  canCast(kind: string): boolean {
+    if ((this.cfg.skills?.absentMult ?? 0) > 0) return true;
+    return this.fighters.some((f) => f.side === 'ally' && f.kind === kind && f.hp > 0);
   }
 
   /** 7の線：味方全員の攻撃を上げ、体力を少し戻す */
@@ -339,6 +354,7 @@ export class March {
       const def = this.pickWeighted(pool.length > 0 ? pool : this.enemies);
       const f = this.makeFighter('enemy', def.id, 1, def, def.hp * s.hp, def.atk * s.atk, def.aggroRange, Math.round(def.coins * s.coins), m * this.cfg.pxPerMeter + i * 24);
       this.fighters.push(f);
+      this.awake.add(f.id); // 押し寄せる敵は最初から起きている
       this.pending.push({ type: 'spawn', fighter: f });
     }
     this.pending.push({ type: 'reinforce', count });
@@ -521,6 +537,7 @@ export class March {
     if (f.boss) this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
     const target = this.nearestFoe(f);
+    if (target && f.side === 'enemy') this.wake(f);
     if (target) {
       if (target.dist <= f.range) {
         if (f.cooldown <= 0) this.attack(f, target.foe, events);
@@ -539,13 +556,28 @@ export class March {
       return;
     }
     if (f.boss) return; // ボスは自分の場所で待つ
-    // 敵は中継の釜へ向かい、着いたら釜をたたく
+    // 寝ている敵はその場で待つ。釜が近づいたら起きる
     const at = this.pos(f);
+    if (!this.awake.has(f.id)) {
+      if (at - this.relayPos <= f.aggroRange) this.wake(f);
+      else return;
+    }
+    // 起きた敵は中継の釜へ向かい、着いたら釜をたたく
     if (at > this.relayPos + f.range * 0.5) this.moveTo(f, Math.max(this.relayPos, at - step));
     else if (f.cooldown <= 0) {
       this.relayHp -= f.atk;
       f.cooldown = f.attackIntervalMs;
       events.push({ type: 'baseHit', damage: f.atk, x: f.x });
+    }
+  }
+
+  /** 敵を起こす。近くの仲間（同じ群れ）もいっしょに起きる */
+  private wake(f: Fighter): void {
+    if (this.awake.has(f.id)) return;
+    this.awake.add(f.id);
+    const r = this.cfg.enemies.wakeRadiusPx ?? 0;
+    for (const o of this.fighters) {
+      if (o.side === 'enemy' && !o.boss && o.hp > 0 && !this.awake.has(o.id) && Math.abs(this.pos(o) - this.pos(f)) <= r) this.awake.add(o.id);
     }
   }
 

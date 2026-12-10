@@ -20,8 +20,8 @@
   "wildLineCoins": 20,
   "jackpotCoins": 150,
   "timing": {
-    "autoSpinIntervalMs": 450,
-    "minGameIntervalMs": 700,
+    "autoSpinIntervalMs": 950,
+    "minGameIntervalMs": 700, "afterStopMs": 500,
     "spinSpeedSymbolsPerSec": 16,
     "fastForwardOverSymbols": 4,
     "fastForwardMult": 4,
