@@ -20,9 +20,9 @@ import { canBuy, costFor, isMaxed, levelOf } from '../systems/upgrade/upgrades';
 import { DialogueBox } from '../ui/DialogueBox';
 import { UpgradePanel } from '../ui/UpgradePanel';
 import { getBook, getMeta, persist, setCarry, setMeta } from './session';
+import { FONT } from '../ui/font';
 
 const cfg = metaData as MetaConfig;
-const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const S = layout.shop;
 
 /**

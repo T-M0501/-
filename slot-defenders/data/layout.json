@@ -1,4 +1,5 @@
 {
+  "font": { "family": "SevenHourGothic", "url": "../assets/slot-defenders/fonts/game-gothic.woff2", "fallback": "\"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic\", sans-serif", "loadTimeoutMs": 4000 },
   "gameWidth": 1280,
   "gameHeight": 720,
   "background": "bg/20_bg_industrial_street.webp",

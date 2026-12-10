@@ -63,6 +63,7 @@ import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 import { betCharge, type BetCharge, type BetLevel, type SpinCostConfig } from '../systems/slot/spinCost';
+import { FONT } from '../ui/font';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
@@ -88,7 +89,6 @@ const symbolById = new Map(symbols.map((x) => [x.id, x]));
 const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
 
 const rarityCfg = rarityData as RarityConfig;
-const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const HUD_DEPTH = layout.battleView.depthHud;
 
 export class PlayScene extends Phaser.Scene {

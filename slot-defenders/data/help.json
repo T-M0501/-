@@ -26,7 +26,7 @@
     "企画：プロジェクトの作者",
     "プログラム：Claude Code（Anthropic）と作者",
     "画像：Google Gemini で生成（プロンプトは作者）",
-    "フォント：端末の標準の日本語フォント",
+    "フォント：Noto Sans JP（SIL Open Font License 1.1）",
     "くわしくは public/assets/CREDITS.md"
   ]
 }
