@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import battleData from '../../data/battle.json';
 import bossData from '../../data/bosses.json';
 import enemyData from '../../data/enemies.json';
 import layout from '../../data/layout.json';
@@ -29,6 +30,8 @@ export class BootScene extends Phaser.Scene {
     for (const u of unitData.units) this.load.image(`unit_${u.id}`, u.image);
     for (const e of enemyData.enemies) this.load.image(`enemy_${e.id}`, e.image);
     for (const b of bossData.bosses) this.load.image(`enemy_${b.id}`, b.image);
+    // ガラクタの防壁（絵が無ければ create で仮の絵を描く）
+    if (battleData.junkWall.image) this.load.image('unit_wall', battleData.junkWall.image);
     // 演出のカットイン
     for (const [key, path] of Object.entries(presentationData.images)) this.load.image(`fx_${key}`, path);
     // ステージの背景（絵が届いたものだけ。無いステージは PlayScene が色で代用する）
@@ -45,7 +48,7 @@ export class BootScene extends Phaser.Scene {
       const enamel = (s as { enamel?: EnamelDef }).enamel;
       if (s.image && enamel) this.paintEnamel(`sym_${s.id}`, enamel);
     }
-    // ガラクタの防壁（仮の絵。Geminiの絵が届いたら差し替える）
+    // ガラクタの防壁の絵が読めなかったときだけ、仮の絵を描く
     if (!this.textures.exists('unit_wall')) this.drawPlaceholderWall('unit_wall');
     // 絵がまだ届いていない図柄は、仮の絵を描いておく
     for (const s of symbolData.symbols) {
