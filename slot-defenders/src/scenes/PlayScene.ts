@@ -63,13 +63,15 @@ import { sfx } from '../ui/Sfx';
 import { expectedCoinsPerFloor, idleFloor, idleIncome, type IdleConfig } from '../systems/idle/idle';
 import type { RunSave } from '../systems/save/save';
 import { betCharge, floorCoinScale, type BetCharge, type BetLevel, type SpinCostConfig } from '../systems/slot/spinCost';
-import { FONT } from '../ui/font';
+import { FONT, FONT_DISPLAY } from '../ui/font';
+import { LeverSwitch, PlateButton, SpinButton, type SteamTheme } from '../ui/SteamUi';
 
 const config = slotData as unknown as SlotConfig;
 const lotteryCfg = slotData.lottery as unknown as LotteryConfig;
 const bonusDefs = slotData.bonus as Record<BonusType, BonusDef>;
-const spinCostCfg = slotData.spinCost as SpinCostConfig & { retryMs: number; autoMaxShare: number };
+const spinCostCfg = slotData.spinCost as SpinCostConfig & { retryMs: number; autoMaxShare: number; autoAlwaysPrice: number };
 const bets = slotData.bets as BetLevel[];
+const steamTheme = layout.steamUi as SteamTheme;
 const roleById = new Map(config.roles.map((r) => [r.id, r]));
 const rareRoles = new Set(config.roles.filter((r) => r.rare).map((r) => r.id));
 const presentationCfg = presentationData as unknown as PresentationConfig;
@@ -116,9 +118,8 @@ export class PlayScene extends Phaser.Scene {
   private baseText!: Phaser.GameObjects.Text;
   private resultText!: Phaser.GameObjects.Text;
   private bannerText!: Phaser.GameObjects.Text;
-  private spinLabel!: Phaser.GameObjects.Text;
-  private autoLabel!: Phaser.GameObjects.Text;
-  private autoBg!: Phaser.GameObjects.Rectangle;
+  private spinBtn!: SpinButton;
+  private autoSw!: LeverSwitch;
   /** 窓の位置（画面座標）。[リール][行] */
   private cellRects: Phaser.Geom.Rectangle[][] = [];
   /** リールごとの、止まったときに縁を光らせる行（レア役の決まった止まり方） */
@@ -147,8 +148,7 @@ export class PlayScene extends Phaser.Scene {
   private bet = 0;
   /** 前の回の賭け方（再始動の次の回は、これを引き継ぐ） */
   private lastBet = 0;
-  private betLabel!: Phaser.GameObjects.Text;
-  private betBg!: Phaser.GameObjects.Rectangle;
+  private betSw!: LeverSwitch;
   /** 開発・確認用：?fx=thunder,cutin のように、回すたびに順に出す演出 */
   private forcedEffects: string[] = [];
   private forcedRoles: string[] = [];
@@ -227,7 +227,7 @@ export class PlayScene extends Phaser.Scene {
     this.createMachineAndReels();
     this.createHud();
     // 横向きの戦場（専用のカメラで写す。メインのカメラの背景は戦場の下だけに切る）
-    this.field = new FieldView(this, layout.field, battleData.field, FONT, HUD_DEPTH);
+    this.field = new FieldView(this, layout.field, battleData.field, FONT_DISPLAY, HUD_DEPTH, steamTheme);
     this.applyStage(this.machine.stage);
     if (this.machine.noticed) this.setLamp(true);
     this.createButtons();
@@ -301,7 +301,7 @@ export class PlayScene extends Phaser.Scene {
     this.book = getBook(this.registry);
     this.createRetryButton();
     this.createMenu();
-    this.fx = new ResultFx(this, layout.resultFx, FONT, HUD_DEPTH + 2, battleData.junkWall.junkPerWall);
+    this.fx = new ResultFx(this, layout.resultFx, FONT_DISPLAY, HUD_DEPTH + 2, battleData.junkWall.junkPerWall);
     this.fx.setJunk(this.battle.junk);
     // 音：最初のタップで鳴らせるようにし、BGM を始める
     sfx.setVolume(getSettings(this.registry));
@@ -484,34 +484,38 @@ export class PlayScene extends Phaser.Scene {
 
   private createButtons(): void {
     const b = layout.buttons;
-    const make = (x: number, color: number, onTap: () => void, width = b.width, y = b.y, height = b.height) => {
-      const bg = this.add.rectangle(x, y, width, height, color, 0.92).setStrokeStyle(3, 0xd9a441).setDepth(HUD_DEPTH);
-      const text = this.add
-        .text(x, y, '', { fontFamily: FONT, fontSize: `${b.fontSize}px`, color: '#fff2d0', stroke: '#000', strokeThickness: 4 })
-        .setOrigin(0.5)
-        .setDepth(HUD_DEPTH + 1);
-      bg.setInteractive({ useHandCursor: true });
-      bg.on('pointerdown', onTap);
-      return { bg, text };
-    };
-    const auto = make(b.autoX, 0x2b2620, () => this.toggleAuto());
-    this.autoBg = auto.bg;
-    this.autoLabel = auto.text;
-    this.spinLabel = make(b.spinX, 0x5a2a14, () => this.onSpinButton(), b.spinWidth, b.spinY, b.spinHeight).text;
-    // 賭け方の切り替え（等倍 → 倍掛け → 等倍…）
-    const bet = make(b.betX, 0x2b2620, () => this.cycleBet(), b.betWidth, b.betY, b.betHeight);
-    this.betBg = bet.bg;
-    this.betLabel = bet.text;
-    const up = make(
-      b.upgradeX,
-      0x3a2f24,
-      () => {
-        this.setPanelOpen(!this.upgradePanel.isOpen);
-        if (this.upgradePanel.isOpen) this.say('upgradeOpened');
-      },
-      b.upgradeWidth,
+    const t = steamTheme;
+    // オート：ランプ付きのレバー（上がってランプが点いていれば ON）
+    this.autoSw = new LeverSwitch(this, t, { x: b.autoX, y: b.y, w: b.width, h: b.height, label: 'オート', font: FONT_DISPLAY, fontSize: b.fontSize, depth: HUD_DEPTH }, () =>
+      this.toggleAuto(),
     );
-    up.text.setText('強化');
+    // スピン：歯車の縁の丸いボタンと、下に値段の札
+    this.spinBtn = new SpinButton(
+      this,
+      t,
+      {
+        x: b.spinX,
+        y: b.spinY,
+        radius: b.spinRadius,
+        teeth: b.spinTeeth,
+        tagY: b.spinTagY,
+        tagWidth: b.spinTagWidth,
+        tagHeight: b.spinTagHeight,
+        font: FONT_DISPLAY,
+        fontSize: b.spinFontSize,
+        tagFontSize: b.spinTagFontSize,
+        depth: HUD_DEPTH,
+      },
+      () => this.onSpinButton(),
+    );
+    // 賭け方（レバーが上なら倍掛け）
+    this.betSw = new LeverSwitch(this, t, { x: b.betX, y: b.betY, w: b.betWidth, h: b.betHeight, label: '', font: FONT_DISPLAY, fontSize: b.betFontSize, depth: HUD_DEPTH }, () =>
+      this.cycleBet(),
+    );
+    new PlateButton(this, t, { x: b.upgradeX, y: b.y, w: b.upgradeWidth, h: b.height, label: '強化', font: FONT_DISPLAY, fontSize: b.fontSize, depth: HUD_DEPTH }, () => {
+      this.setPanelOpen(!this.upgradePanel.isOpen);
+      if (this.upgradePanel.isOpen) this.say('upgradeOpened');
+    });
     this.refreshButtons();
   }
 
@@ -534,19 +538,16 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private refreshButtons(): void {
-    this.autoLabel.setText(this.auto ? 'オート ON' : 'オート OFF');
-    this.autoBg.setFillStyle(this.auto ? 0x3d5a2a : 0x2b2620, 0.92);
+    this.autoSw.setOn(this.auto);
     const bl = bets[this.bet];
-    this.betLabel.setText(`賭け：${bl.name}`);
-    const betColor = bl.costMult > 1 ? 0x7a3a10 : 0x2b2620;
-    if (this.betBg.fillColor !== betColor) this.betBg.setFillStyle(betColor, 0.92);
-    if (this.spinning) this.spinLabel.setText('ストップ');
+    this.betSw.setLabel(bl.name);
+    this.betSw.setOn(bl.costMult > 1);
+    if (this.spinning) this.spinBtn.setLabel('止める');
     else {
       const c = this.nextCharge().charge;
-      const price = c.free ? '無料' : `${c.price} 金貨`;
-      this.spinLabel.setText(`${this.spinQueued ? '待機…' : 'スピン'}\n${price}`);
-      const color = c.ok ? '#fff2d0' : '#ff8a70';
-      if (this.spinLabel.style.color !== color) this.spinLabel.setColor(color);
+      this.spinBtn.setLabel(this.spinQueued ? '待機' : '回す');
+      // 準備中の助けは「持っているぶん全部」を払う
+      this.spinBtn.setPrice(c.free && c.cost === 0 ? '無料' : `1回 ${c.ok ? c.cost : c.price}枚`, c.ok);
     }
   }
 
@@ -599,10 +600,18 @@ export class PlayScene extends Phaser.Scene {
     // 1回ごとに金貨を払う（同じ階層で回すほど高くなる）
     const bc = this.nextCharge();
     const charge = bc.charge;
-    // オートは、強化に回す金貨を残すため、所持の一定割合より高い回は待つ（準備中・味方がいないときは待たない）
-    const saving = !manual && this.auto && charge.ok && charge.cost > 0 && !this.battle.inPrep && this.battle.allyCount > 0 && charge.cost > this.coins * spinCostCfg.autoMaxShare;
+    // オートは、強化に回す金貨を残すため、所持の一定割合より高い回は待つ
+    // （安い回（autoAlwaysPrice 以下）・準備中・味方がいないときは待たない）
+    const saving =
+      !manual &&
+      this.auto &&
+      charge.ok &&
+      charge.cost > spinCostCfg.autoAlwaysPrice &&
+      !this.battle.inPrep &&
+      this.battle.allyCount > 0 &&
+      charge.cost > this.coins * spinCostCfg.autoMaxShare;
     if (!charge.ok || saving) {
-      this.showResultNote(saving ? `オートは金貨をためて待っている（${charge.price} 金貨）` : `金貨が足りない（${charge.price} 金貨）`);
+      this.showResultNote(saving ? `オートは金貨をためて待っている（1回 ${charge.price}枚）` : `金貨が足りない（1回 ${charge.price}枚）`);
       // オートは、金貨がたまるのを待って、もう一度試す
       if (this.auto) {
         this.autoTimer?.remove();
@@ -623,6 +632,7 @@ export class PlayScene extends Phaser.Scene {
     this.lastBet = bc.bet;
     this.lastSpinAt = this.time.now;
     sfx.play('lever');
+    this.spinBtn.turn();
     this.autoTimer?.remove();
     this.autoTimer = null;
     this.spinning = true;
@@ -812,7 +822,7 @@ export class PlayScene extends Phaser.Scene {
     if (merged.length > 0) lines.push('格上げ：' + merged.join('・'));
     if (missed > 0 && deployed.length + merged.length === 0) lines.push('ユニットは鋳られなかった（戦闘中は出にくい）');
     if (full) lines.push('満員で、重ねられるユニットもいない');
-    if (coins > 0) lines.push(`+${coins} 金貨`);
+    if (coins > 0) lines.push(`金貨 +${coins}`);
     // 中段のガラクタが溜まると、ハズレが防壁を積む
     if (result.junk > 0) {
       this.battle.addJunk(result.junk);
@@ -1182,6 +1192,7 @@ export class PlayScene extends Phaser.Scene {
     const help = helpData as { howTo: string[]; rolesTitle: string; roleNotes: Record<string, string>; credits: string[] };
     this.menu = new MenuOverlay(this, layout.menu, {
       font: FONT,
+      theme: steamTheme,
       depth: HUD_DEPTH + 40,
       help: {
         howTo: help.howTo,
@@ -1277,7 +1288,7 @@ export class PlayScene extends Phaser.Scene {
 
   private createHud(): void {
     const h = layout.hud;
-    const style = { fontFamily: FONT, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
+    const style = { fontFamily: FONT_DISPLAY, fontSize: `${h.fontSize}px`, color: '#f5c96a', stroke: '#000', strokeThickness: 6 };
     this.coinText = this.add.text(h.left, h.rowY, '', style).setDepth(HUD_DEPTH);
     this.floorText = this.add
       .text(h.rightX, h.rowY, '', { ...style, color: '#f0d9a8' })
@@ -1330,7 +1341,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.bannerText = this.add
       .text(h.centerX, h.bannerY, '', {
-        fontFamily: FONT,
+        fontFamily: FONT_DISPLAY,
         fontSize: `${h.bannerFontSize}px`,
         color: '#f0d9a8',
         stroke: '#000',
@@ -1350,6 +1361,7 @@ export class PlayScene extends Phaser.Scene {
     this.floorText.setText(b.farming ? `階層 ${b.floor}（周回）` : `階層 ${b.floor}`);
     this.retryButton.setVisible(b.farming && !this.rebirthing);
     this.baseBar.width = layout.hud.barWidth * Math.max(0, b.baseHp / b.maxBaseHp);
+    this.field.setBaseDamage(b.baseHp / b.maxBaseHp);
     this.baseText.setText(`拠点 ${Math.ceil(b.baseHp)} / ${b.maxBaseHp}`);
     const prep = b.inPrep ? `準備 あと${b.prepLeft}回　` : '';
     this.unitText.setText(`${prep}ユニット ${b.allyCount}/${b.maxUnits}　敵 残り${b.enemiesLeft}`);

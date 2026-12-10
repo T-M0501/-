@@ -17,6 +17,7 @@ type Point = { x: number; y: number };
  * 珍しい役の名前を台の上に出す。ガラクタの溜まり具合（防壁まであと何個）を見せる
  */
 export class ResultFx {
+  private gaugeStart = 0;
   private readonly junkBoxes: Phaser.GameObjects.Rectangle[] = [];
 
   constructor(
@@ -27,13 +28,15 @@ export class ResultFx {
     junkPerWall: number,
   ) {
     const G = L.junkGauge;
-    scene.add
+    const label = scene.add
       .text(G.x, G.y, '防壁', { fontFamily: font, fontSize: `${G.fontSize}px`, color: '#d9c7a0', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0, 0.5)
       .setDepth(depth);
+    // 四角は「防壁」の文字の右から並べる（書体で文字の幅が変わっても重ならないように）
+    this.gaugeStart = G.x + label.width + G.gap * 2 + G.size / 2;
     for (let i = 0; i < junkPerWall; i++) {
       const box = scene.add
-        .rectangle(G.x + 50 + i * (G.size + G.gap), G.y, G.size, G.size, 0x8a6a3a, 0.15)
+        .rectangle(this.gaugeStart + i * (G.size + G.gap), G.y, G.size, G.size, 0x8a6a3a, 0.15)
         .setStrokeStyle(2, 0xd9c7a0)
         .setDepth(depth);
       this.junkBoxes.push(box);
@@ -42,7 +45,7 @@ export class ResultFx {
 
   get junkTarget(): Point {
     const G = this.L.junkGauge;
-    return { x: G.x + 50 + G.size, y: G.y };
+    return { x: this.gaugeStart + G.size, y: G.y };
   }
 
   /** ガラクタの溜まり具合 */
