@@ -28,6 +28,10 @@ export class BootScene extends Phaser.Scene {
     this.load.image('machine', layout.machine.image);
     for (const s of symbolData.symbols) if (s.image) this.load.image(`sym_${s.id}`, s.image);
     for (const u of unitData.units) this.load.image(`unit_${u.id}`, u.image);
+    // 試作型（★4）の専用の絵。units.json に protoImage があるものだけ
+    for (const u of unitData.units as { id: string; protoImage?: string }[]) {
+      if (u.protoImage) this.load.image(`unit_${u.id}_proto`, u.protoImage);
+    }
     for (const e of enemyData.enemies) this.load.image(`enemy_${e.id}`, e.image);
     for (const b of bossData.bosses) this.load.image(`enemy_${b.id}`, b.image);
     // ガラクタの防壁（絵が無ければ create で仮の絵を描く）

@@ -126,7 +126,7 @@ describe('永久強化', () => {
     const levels = { [def('allUnits').id]: 2, [def('maxUnits').id]: 1, [def('baseHp').id]: 1 };
     const m = metaModifiers(cfg, levels);
     const c = combineModifiers(
-      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9 },
+      { unitMult: { infantry: 1.5 }, maxUnitsBonus: 2, baseHpBonus: 40, autoTimeMult: 0.9, rankChance: 0, prepSpinsBonus: 0 },
       m,
       ['infantry', 'drone'],
     );

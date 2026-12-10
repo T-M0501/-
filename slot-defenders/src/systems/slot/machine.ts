@@ -33,7 +33,6 @@ export interface LotteryConfig {
 export interface BonusDef {
   spins: number;
   coinMult: number;
-  tierBonus: number;
 }
 
 export type MachineEvent =

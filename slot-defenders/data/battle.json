@@ -13,12 +13,8 @@
   "deploy": { "prepChance": 1, "battleChance": 0.25 },
   "standBack": { "rangeFactor": 0.5, "max": 110 },
   "unitAggroRange": 260,
-  "tierMultiplier": [
-    1,
-    1,
-    1.6,
-    2.5
-  ],
+  "tierMultiplier": [1, 1, 1.8, 3, 5],
+  "proto": { "regenPerSec": 0.02, "auraAtk": 0.1 },
   "floor": {
     "enemyCountBase": 4,
     "enemyCountPerFloor": 0.5,

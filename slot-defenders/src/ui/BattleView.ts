@@ -16,6 +16,10 @@ export interface BattleViewOptions {
   faceRight: (side: Fighter['side'], kind: string) => boolean | undefined;
   /** 防壁を立てたときの、道の奥行きに対する長さの割合 */
   wallSpan: number;
+  /** ランクごとの色（足もとの輪と★） */
+  rankColor: (rank: number) => number;
+  /** いちばん上のランク（試作型）。専用の絵（unit_〇〇_proto）があれば差し替える */
+  topRank: number;
 }
 
 interface BossParts {
@@ -35,6 +39,10 @@ interface FighterSprite {
   baseHeight: number;
   barWidth: number;
   boss?: BossParts;
+  /** 味方の兵だけ：ランクの輪と★ */
+  kind?: string;
+  ring?: Phaser.GameObjects.Ellipse;
+  stars?: Phaser.GameObjects.Text;
 }
 
 const BAR_WIDTH = 44;
@@ -72,6 +80,8 @@ export class BattleView {
       s.bar.setPosition(p.x - s.barWidth / 2, top).setDepth(d + 0.2);
       s.bar.width = s.barWidth * Math.max(0, f.hp / f.maxHp);
       if (s.boss && f.boss) this.syncBoss(s.boss, f, p.x, top);
+      if (s.ring) s.ring.setPosition(p.x, p.y - 2).setDepth(d - 0.5);
+      if (s.stars) s.stars.setPosition(p.x, top - 4).setDepth(d + 0.3);
     }
     for (const [id, s] of this.sprites) {
       if (!alive.has(id)) this.remove(id, s);
@@ -91,10 +101,8 @@ export class BattleView {
         case 'merge': {
           const sp = this.sprites.get(e.id);
           if (sp) {
-            // 格が上がったら、絵を大きくし直す
-            sp.height = sp.baseHeight * (1 + (e.tier - 1) * this.opt.tierScaleStep);
-            sp.img.setScale(sp.height / sp.img.height);
-            if (e.tier >= 3) sp.img.setTint(0xffe6a0);
+            // 格が上がったら、絵の大きさ・輪・★を変える
+            this.applyRankLook(sp, e.tier, sp.kind);
             this.popText(sp.img.x, sp.img.y - sp.height - 20, '格上げ！', '#ffd36b', 30);
           }
           break;
@@ -197,7 +205,6 @@ export class BattleView {
       const right = this.opt.faceRight(f.side, f.kind);
       img.setFlipX(f.side === 'ally' ? right === false : right === true);
     }
-    if (f.side === 'ally' && f.tier >= 3) img.setTint(0xffe6a0);
     const barWidth = f.boss ? this.opt.bossBarWidth : f.wall ? this.opt.wallBarWidth : BAR_WIDTH;
     const barH = f.boss ? 10 : 5;
     const color = f.side === 'ally' ? 0x6fd36f : 0xe0533a;
@@ -206,9 +213,35 @@ export class BattleView {
     img.setAlpha(0);
     this.scene.tweens.add({ targets: img, alpha: 1, duration: f.boss ? 600 : 200 });
     const s: FighterSprite = { img, bar, barBg, height, baseHeight: this.opt.displayHeight(f.side, f.kind), barWidth };
+    if (f.side === 'ally' && !f.wall) {
+      s.ring = this.scene.add.ellipse(p.x, p.y, 10, 10, 0xffffff, 0.5).setBlendMode(Phaser.BlendModes.ADD);
+      s.stars = this.scene.add
+        .text(p.x, p.y, '', { fontFamily: this.opt.fontFamily, fontSize: '18px', color: '#ffffff', stroke: '#000', strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      s.kind = f.kind;
+      this.applyRankLook(s, f.tier, f.kind);
+    }
     if (f.boss) s.boss = this.createBossParts(f);
     this.sprites.set(f.id, s);
     return s;
+  }
+
+  /** ランクに合わせて、大きさ・足もとの輪・★・試作型の絵を変える */
+  private applyRankLook(s: FighterSprite, rank: number, kind?: string): void {
+    s.height = s.baseHeight * (1 + (rank - 1) * this.opt.tierScaleStep);
+    const top = rank >= this.opt.topRank;
+    const proto = kind ? `unit_${kind}_proto` : null;
+    if (top && proto && this.scene.textures.exists(proto)) s.img.setTexture(proto);
+    s.img.setScale(s.height / s.img.height);
+    // 専用の絵が無いうちは、金色にして見分ける
+    if (top && !(proto && s.img.texture.key === proto)) s.img.setTint(0xffe6a0);
+    const color = this.opt.rankColor(rank);
+    if (s.ring) {
+      s.ring.setSize(s.height * 0.7, 18).setFillStyle(color, rank <= 1 ? 0.25 : 0.55);
+      this.scene.tweens.killTweensOf(s.ring);
+      if (top) this.scene.tweens.add({ targets: s.ring, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    }
+    if (s.stars) s.stars.setText('★'.repeat(rank)).setColor(`#${color.toString(16).padStart(6, '0')}`);
   }
 
   private createBossParts(f: Fighter): BossParts {
@@ -258,6 +291,8 @@ export class BattleView {
     this.sprites.delete(id);
     s.bar.destroy();
     s.barBg.destroy();
+    s.ring?.destroy();
+    s.stars?.destroy();
     if (s.boss) {
       s.boss.name.destroy();
       s.boss.jamText.destroy();

@@ -9,6 +9,8 @@ import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
 import upgradeData from '../../data/upgrades.json';
+import rarityData from '../../data/rarity.json';
+import { rankFor, type RarityConfig } from '../systems/rarity/rarity';
 import metaData from '../../data/meta.json';
 import idleData from '../../data/idle.json';
 import {
@@ -76,6 +78,7 @@ const bossById = new Map(bossData.bosses.map((b) => [b.id, b]));
 /** 図柄ID → ボスのリールを止める数（歯車など） */
 const bossJamBySymbol = new Map(symbolData.symbols.map((s) => [s.id, (s as { bossJam?: number }).bossJam ?? 0]));
 
+const rarityCfg = rarityData as RarityConfig;
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
 const HUD_DEPTH = layout.battleView.depthHud;
 
@@ -228,8 +231,9 @@ export class PlayScene extends Phaser.Scene {
     }
     this.battle = new Battle(battleData as BattleConfig, units, enemies, this.rng, startFloor, bossCfg);
     this.battle.setModifiers(this.modifiers);
-    // 毎階層の準備：数回まわして兵をそろえてから、敵が来る
-    this.battle.enablePrep(battleData.prep.spins);
+    // 毎階層の準備：数回まわして兵をそろえてから、敵が来る（強化で回数が増える）
+    this.battle.enablePrep(battleData.prep.spins + this.modifiers.prepSpinsBonus);
+    this.battle.setMaxTier(this.maxRank);
     if (resume?.run.farming) this.battle.resumeFarming();
     if (params.get('wall')) this.battle.addJunk(battleData.junkWall.junkPerWall);
     this.battleView = new BattleView(this, {
@@ -246,6 +250,8 @@ export class PlayScene extends Phaser.Scene {
       bossReelSize: layout.battleView.bossReelSize,
       wallBarWidth: layout.battleView.wallBarWidth,
       wallSpan: layout.battleView.wallSpan,
+      rankColor: (rank) => Number(rarityCfg.colors[rank] ?? '0xffffff'),
+      topRank: rarityCfg.names.length - 1,
       faceRight: (side, kind) =>
         ((side === 'ally' ? unitById.get(kind) : (enemyById.get(kind) ?? bossById.get(kind))) as { faceRight?: boolean } | undefined)
           ?.faceRight,
@@ -371,6 +377,11 @@ export class PlayScene extends Phaser.Scene {
     }
     const b = this.battle;
     if (b.state === 'fighting' && b.baseHp < b.maxBaseHp * 0.25) this.say('baseLow');
+  }
+
+  /** 出せる兵の最高ランク（永久強化「試作の許可」で上がる） */
+  private get maxRank(): number {
+    return Math.min(rarityCfg.names.length - 1, rarityCfg.baseMaxRank + this.meta.maxRankBonus);
   }
 
   /** その周のコインの強化と、永久強化を合わせた効果 */
@@ -577,7 +588,7 @@ export class PlayScene extends Phaser.Scene {
     );
     const bonusGame = this.machine.bonusGame;
     const result = evaluate(grid, config, symbols);
-    this.applyResult(result, bonusGame ? bonusDefs[bonusGame.type] : null);
+    this.applyResult(result, bonusGame ? bonusDefs[bonusGame.type] : null, bonusGame?.type ?? null);
     this.handleMachineEvents(this.machine.endSpin(this.rng, result.bonus));
     this.lastReplay = result.replay;
     this.refreshButtons();
@@ -591,7 +602,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /** bonus：ボーナス中ならその設定（コインの倍率と、兵の格上げ） */
-  private applyResult(result: SpinResult, bonus: BonusDef | null): void {
+  private applyResult(result: SpinResult, bonus: BonusDef | null, bonusType: string | null): void {
     const coins = result.coins * (bonus?.coinMult ?? 1);
     this.coins += coins;
 
@@ -612,14 +623,20 @@ export class PlayScene extends Phaser.Scene {
     let full = false;
     let missed = 0;
     for (const sp of result.spawns) {
-      const s = { ...sp, tier: Math.min(3, sp.tier + (bonus?.tierBonus ?? 0)) };
-      const name = unitById.get(s.unit)?.name ?? s.unit;
-      const r = this.battle.deploy(s.unit, s.tier);
+      // ランク（レア度）は、内部抽選の役・ボーナス中か・中段にそろった数で決まる
+      const rank = rankFor(
+        rarityCfg,
+        { role: result.bonus ?? this.plan?.small ?? null, bonusGame: bonusType, count: sp.tier, maxRank: this.maxRank, upChance: this.modifiers.rankChance },
+        this.rng,
+      );
+      const name = unitById.get(sp.unit)?.name ?? sp.unit;
+      const r = this.battle.deploy(sp.unit, rank);
       if (r.kind === 'spawned') {
-        const tier = unitData.tierNames[s.tier] ?? '';
-        deployed.push(`${name}${tier ? `（${tier}）` : ''}`);
+        deployed.push(`${name}★${rank}`);
+        if (rank >= 3) this.say('firstRank3');
+        if (rank >= 4) this.say('firstProto');
       } else if (r.kind === 'merged') {
-        merged.push(`${name}→${unitData.tierNames[r.fighter.tier] || '格上げ'}`);
+        merged.push(`${name}→★${r.fighter.tier}`);
       } else if (r.kind === 'missed') {
         missed++;
       } else {
@@ -657,6 +674,7 @@ export class PlayScene extends Phaser.Scene {
     if (result.spawns.length > 0) this.say('firstSpawn');
     if (result.spawns.some((x) => x.tier === 2)) this.say('firstPair');
     if (result.spawns.some((x) => x.tier >= 3)) this.say('firstTriple');
+    if (deployed.length > 0 && this.maxRank < rarityCfg.names.length - 1 && this.spinCount >= 12) this.say('rankLocked');
     if (result.junk > 0) this.say('firstJunk');
     if (this.spinCount >= 3 && !this.auto) this.say('autoHint');
   }
@@ -810,6 +828,7 @@ export class PlayScene extends Phaser.Scene {
     this.coins = r.coins;
     this.modifiers = this.currentModifiers();
     this.battle.setModifiers(this.modifiers);
+    this.battle.setPrepSpins(battleData.prep.spins + this.modifiers.prepSpinsBonus);
     this.say('firstUpgrade');
   }
 

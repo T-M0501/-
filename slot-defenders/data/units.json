@@ -11,5 +11,5 @@
     { "id": "spider_tank", "name": "多脚戦車", "image": "units/05_ally_spider_tank.webp", "faceRight": false, "displayHeight": 138,
       "hp": 128, "atk": 35, "range": 230, "attackIntervalMs": 1600, "speed": 35, "splash": 45 }
   ],
-  "tierNames": ["", "", "強化", "精鋭"]
+  "tierNames": ["", "量産型", "改良型", "特注型", "試作型"]
 }

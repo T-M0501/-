@@ -48,7 +48,7 @@
     "notice": { "immediateChance": 0.4, "preludeSpins": [3, 10], "fakePreludeChance": { "normal": 0.06, "high": 0.15, "super": 0.25 } },
     "stageWeights": { "normal": { "works": 85, "steam": 12, "furnace": 3 }, "high": { "works": 30, "steam": 60, "furnace": 10 }, "super": { "works": 10, "steam": 30, "furnace": 60 } }
   },
-  "bonus": { "big": { "spins": 20, "coinMult": 2, "tierBonus": 1 }, "reg": { "spins": 8, "coinMult": 2, "tierBonus": 1 } },
+  "bonus": { "big": { "spins": 20, "coinMult": 2 }, "reg": { "spins": 8, "coinMult": 2 } },
   "timing": { "autoSpinIntervalMs": 1800, "minGameIntervalMs": 3000, "replaySpinIntervalMs": 300, "spinSpeedSymbolsPerSec": 12, "firstAutoStopMs": 900, "autoStopGapMs": 350, "minTravelSymbols": 3, "settleMs": 160 },
   "startCoins": 0,
   "stages": {

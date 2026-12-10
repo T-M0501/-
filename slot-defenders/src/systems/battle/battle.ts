@@ -81,8 +81,10 @@ export interface BattleConfig {
   minSpacing: number;
   /** ガラクタの防壁：junkPerWall 個溜まるごとに、ハズレが防壁を積む */
   junkWall: { junkPerWall: number; hp: number; y: number; maxHpStack: number };
-  /** tier（1〜3）ごとの体力・攻撃の倍率 */
+  /** ランク（tier。1 量産型〜4 試作型）ごとの体力・攻撃の倍率。添字がランク */
   tierMultiplier: number[];
+  /** 試作型（いちばん上のランク）の力：毎秒の回復（最大体力の割合）と、味方全員の攻撃の上乗せ */
+  proto?: { regenPerSec: number; auraAtk: number };
   floor: {
     enemyCountBase: number;
     enemyCountPerFloor: number;
@@ -215,6 +217,8 @@ export class Battle {
   private maxUnitsBonus = 0;
   private baseHpBonus = 0;
   private pending: BattleEvent[] = [];
+  /** 格上げで届く最高のランク（永久強化で開放する） */
+  private maxTier = Infinity;
   /** 毎階層の準備で回せる回数（0 なら準備なし） */
   private prepSpins = 0;
   /** この階層の準備で、あと何回まわせるか */
@@ -431,6 +435,18 @@ export class Battle {
     if (this.prepSpins > 0 && fresh) this.enterPrep();
   }
 
+  /** 準備の回数を変える（強化を買ったとき）。準備中なら、残りの回数も同じだけ増える */
+  setPrepSpins(spins: number): void {
+    const n = Math.max(0, Math.floor(spins));
+    if (this.state === 'prep') this.prepLeft = Math.max(1, this.prepLeft + n - this.prepSpins);
+    this.prepSpins = n;
+  }
+
+  /** 格上げで届く最高のランク */
+  setMaxTier(tier: number): void {
+    this.maxTier = tier;
+  }
+
   get inPrep(): boolean {
     return this.state === 'prep';
   }
@@ -468,7 +484,7 @@ export class Battle {
       const f = this.spawnUnitNow(unitId, tier);
       return f ? { kind: 'spawned', fighter: f } : { kind: 'full' };
     }
-    const maxTier = this.cfg.tierMultiplier.length - 1;
+    const maxTier = Math.min(this.maxTier, this.cfg.tierMultiplier.length - 1);
     const same = this.fighters
       .filter((f) => f.side === 'ally' && !f.wall && f.kind === unitId && f.tier < maxTier)
       .sort((a, b) => a.tier - b.tier);
@@ -703,6 +719,11 @@ export class Battle {
 
   private act(f: Fighter, dtMs: number, events: BattleEvent[]): void {
     if (f.wall) return;
+    // 試作型は少しずつ傷が直る
+    const p = this.cfg.proto;
+    if (p && f.side === 'ally' && f.tier >= this.cfg.tierMultiplier.length - 1) {
+      f.hp = Math.min(f.maxHp, f.hp + (f.maxHp * p.regenPerSec * dtMs) / 1000);
+    }
     f.cooldown = Math.max(0, f.cooldown - dtMs);
     if (f.boss && this.state === 'fighting') this.tickBossReel(f, dtMs, events);
     const step = (f.speed * dtMs) / 1000;
@@ -745,13 +766,23 @@ export class Battle {
     }
   }
 
+  /** 試作型が戦場にいれば、味方の攻撃が上がる */
+  private atkOf(f: Fighter): number {
+    const p = this.cfg.proto;
+    if (!p || f.side !== 'ally') return f.atk;
+    const top = this.cfg.tierMultiplier.length - 1;
+    const aura = this.fighters.some((o) => o.side === 'ally' && !o.wall && o.tier >= top && o.hp > 0);
+    return aura ? f.atk * (1 + p.auraAtk) : f.atk;
+  }
+
   private attack(f: Fighter, foe: Fighter, events: BattleEvent[]): void {
     f.cooldown = f.attackIntervalMs;
-    foe.hp -= f.atk;
+    const atk = this.atkOf(f);
+    foe.hp -= atk;
     if (f.splash > 0) {
       for (const o of this.fighters) {
         if (o === foe || o.side === f.side || o.hp <= 0) continue;
-        if (Math.hypot(o.x - foe.x, o.y - foe.y) <= f.splash) o.hp -= f.atk;
+        if (Math.hypot(o.x - foe.x, o.y - foe.y) <= f.splash) o.hp -= atk;
       }
     }
     events.push({ type: 'attack', side: f.side, x1: f.x, y1: f.y, x2: foe.x, y2: foe.y, splash: f.splash });
