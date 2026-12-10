@@ -17,7 +17,7 @@
   "buttons": { "height": 80, "width": 180, "y": 610, "autoX": 104, "upgradeX": 296, "upgradeWidth": 180, "spinX": 1166, "spinY": 636, "spinWidth": 210, "spinHeight": 128, "fontSize": 32 },
   "hud": { "left": 416, "margin": 16, "rowY": 12, "fontSize": 36, "barY": 62, "barWidth": 280, "barHeight": 18, "resultY": 238, "resultFontSize": 26, "bannerY": 330, "bannerFontSize": 56, "centerX": 840, "textWidth": 820 },
   "battleView": { "tierScaleStep": 0.2, "depthHud": 3000, "bossBarWidth": 160, "bossReelSize": 40, "wallDisplayHeight": 50, "wallBarWidth": 120, "wallSpan": 1.3 },
-  "upgradePanel": { "top": 240, "bottom": 704, "left": 16, "right": 1264, "columns": 2, "columnGap": 16, "titleHeight": 64, "rowHeight": 96, "iconSize": 64, "buyWidth": 180, "buyHeight": 76, "fontSize": 28 },
+  "upgradePanel": { "top": 240, "bottom": 704, "left": 16, "right": 1264, "columns": 2, "columnGap": 16, "titleHeight": 64, "rowHeight": 80, "iconSize": 56, "buyWidth": 180, "buyHeight": 68, "fontSize": 28 },
   "dialogue": { "left": 412, "top": 98, "width": 856, "height": 132 },
   "retryButton": { "x": 1130, "y": 300, "width": 260, "height": 60 },
   "slotInfo": { "x": 196, "y": 123, "fontSize": 22 },
@@ -39,8 +39,8 @@
     "portrait": { "x": 280, "y": 340, "height": 520 },
     "summary": { "x": 912, "y": 14, "fontSize": 22, "lineSpacing": 4, "gemFontSize": 26 },
     "dialogue": { "left": 16, "top": 560, "width": 528, "height": 144 },
-    "panel": { "top": 96, "bottom": 612, "left": 576, "right": 1264, "titleHeight": 60, "rowHeight": 64, "iconSize": 48, "buyWidth": 170, "buyHeight": 58, "fontSize": 24 },
-    "leave": { "x": 920, "y": 668, "width": 420, "height": 80, "fontSize": 34 },
+    "panel": { "top": 88, "bottom": 642, "left": 576, "right": 1264, "titleHeight": 54, "rowHeight": 62, "iconSize": 46, "buyWidth": 170, "buyHeight": 54, "fontSize": 24 },
+    "leave": { "x": 920, "y": 684, "width": 420, "height": 64, "fontSize": 32 },
     "idleMs": 25000, "pokeCount": 4,
     "background": "bg/30_bg_midnight_pawnshop.webp", "portraitImage": "characters/31_char_dross.webp"
   }
