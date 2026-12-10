@@ -5,6 +5,7 @@ import layout from '../../data/layout.json';
 import slotData from '../../data/slot.json';
 import symbolData from '../../data/symbols.json';
 import unitData from '../../data/units.json';
+import { applyEnamel, type EnamelDef } from '../systems/art/enamel';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -30,12 +31,33 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
+    // 図柄の色分け（見分けやすくするため、縁の内側を図柄ごとの色に塗る）
+    for (const s of symbolData.symbols) {
+      const enamel = (s as { enamel?: EnamelDef }).enamel;
+      if (s.image && enamel) this.paintEnamel(`sym_${s.id}`, enamel);
+    }
     // 絵がまだ届いていない図柄は、仮の絵を描いておく
     for (const s of symbolData.symbols) {
       const ph = (s as { placeholder?: { body: string; rim: string; mark: string } }).placeholder;
       if (!s.image && ph) this.drawPlaceholderValve(`sym_${s.id}`, Number(ph.body), Number(ph.rim), Number(ph.mark));
     }
     this.scene.start('Play');
+  }
+
+  /** 読み込んだ図柄の画像を、色分けしたものに置きかえる */
+  private paintEnamel(key: string, def: EnamelDef): void {
+    const src = this.textures.get(key).getSourceImage() as HTMLImageElement;
+    const canvas = document.createElement('canvas');
+    canvas.width = src.width;
+    canvas.height = src.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(src, 0, 0);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    applyEnamel(img.data, canvas.width, canvas.height, def);
+    ctx.putImageData(img, 0, 0);
+    this.textures.remove(key);
+    this.textures.addCanvas(key, canvas);
   }
 
   /** 仮の図柄：蒸気弁のハンドル（Geminiの絵が届いたら差し替える） */
