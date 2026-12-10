@@ -874,7 +874,7 @@ export class PlayScene extends Phaser.Scene {
     if (def.image) this.bg.clearTint();
     else this.bg.setTint(Number(def.tint));
     // 戦場の霧と光も、ステージに合わせる
-    this.field.setStage((def as { field?: FieldFx }).field, def.image ? 0xffffff : Number(def.tint));
+    this.field.setStage((def as { field?: FieldFx }).field, stage, Number(def.tint));
   }
 
   private setLamp(on: boolean): void {

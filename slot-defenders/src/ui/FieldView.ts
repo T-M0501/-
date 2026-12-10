@@ -24,6 +24,8 @@ export interface FieldLayout {
   /** leadPx：味方の先頭を、画面の左端からこれだけ内側に残す */
   follow: { lerp: number; leadPx: number; manualHoldMs: number; dragThreshold: number };
   parallax: { far: number; mid: number; fog: number };
+  /** 遠景の絵（slot.json の stages[*].field.farImage）。無いステージは fallback の絵に色をかけて使う */
+  farImage: { scale: number; offsetY: number; fallback: string };
   stageFadeMs: number;
   camButtons: { y: number; width: number; height: number; baseX: number; frontX: number; fontSize: number };
 }
@@ -59,6 +61,7 @@ export class FieldView {
   private camX = 0;
   private manualUntil = 0;
   private far!: Phaser.GameObjects.TileSprite;
+  private farScale = 1;
   private mid!: Phaser.GameObjects.TileSprite;
   private ground!: Phaser.GameObjects.TileSprite;
   private fog!: Phaser.GameObjects.TileSprite;
@@ -145,7 +148,8 @@ export class FieldView {
     this.camera.setScroll(this.camX, L.worldOriginY);
     const p = L.parallax;
     for (const layer of [this.far, this.mid, this.ground, this.fog]) layer.x = this.camX;
-    this.far.tilePositionX = this.camX * p.far;
+    // tilePosition は絵の元の大きさで数える
+    this.far.tilePositionX = (this.camX * p.far) / this.farScale;
     this.mid.tilePositionX = this.camX * p.mid;
     this.ground.tilePositionX = this.camX;
     this.fog.tilePositionX = this.camX * p.fog + this.scene.time.now * 0.01;
@@ -164,15 +168,42 @@ export class FieldView {
     this.manualUntil = 0;
   }
 
-  /** ステージに合わせて、霧と光の色を変える（スロットの演出とつなぐ） */
-  setStage(fx: FieldFx | undefined, tint: number): void {
+  /** ステージに合わせて、遠景の絵と、霧と光の色を変える（スロットの演出とつなぐ） */
+  setStage(fx: FieldFx | undefined, stage: string, tint: number): void {
+    this.setFar(stage, tint);
     const ms = this.L.stageFadeMs;
     const f = fx ?? { fog: 0.1, fogColor: '0xffffff', glow: '0x000000', glowAlpha: 0 };
     this.fog.setTint(Number(f.fogColor));
     this.scene.tweens.add({ targets: this.fog, alpha: f.fog, duration: ms });
     this.glow.setFillStyle(Number(f.glow), 1);
     this.scene.tweens.add({ targets: this.glow, alpha: f.glowAlpha, duration: ms });
-    for (const layer of [this.far, this.mid]) layer.setTint(tint);
+    this.mid.setTint(tint);
+  }
+
+  /** 遠景：そのステージの絵 → 無ければ代わりの絵に色をかける → それも無ければ仮の絵 */
+  private setFar(stage: string, tint: number): void {
+    const L = this.L;
+    const tex = this.scene.textures;
+    const own = `fld_far_${stage}`;
+    const fallback = `fld_far_${L.farImage.fallback}`;
+    const key = tex.exists(own) ? own : tex.exists(fallback) ? fallback : null;
+    if (!key) {
+      this.far.setTint(tint);
+      return;
+    }
+    if (this.far.texture.key !== key) {
+      const src = tex.get(key).getSourceImage();
+      const s = (L.viewHeight / src.height) * L.farImage.scale;
+      this.far.setTexture(key);
+      this.far.setSize(this.W, src.height * s);
+      this.far.setTileScale(s, s);
+      this.far.y = L.worldOriginY + L.farImage.offsetY;
+      this.farScale = s;
+      // 絵の遠景には建物も描いてあるので、仮の中景は消す
+      this.mid.setVisible(false);
+    }
+    if (key === own) this.far.clearTint();
+    else this.far.setTint(tint);
   }
 
   private clamp(x: number): number {

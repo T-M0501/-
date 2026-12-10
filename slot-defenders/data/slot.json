@@ -52,7 +52,7 @@
   "timing": { "autoSpinIntervalMs": 1800, "minGameIntervalMs": 3000, "replaySpinIntervalMs": 300, "spinSpeedSymbolsPerSec": 12, "firstAutoStopMs": 900, "autoStopGapMs": 350, "minTravelSymbols": 3, "settleMs": 160 },
   "startCoins": 0,
   "stages": {
-    "works": { "name": "煤の工房", "image": null, "tint": "0xffffff", "field": { "fog": 0.12, "fogColor": "0xd8d0c0", "glow": "0x000000", "glowAlpha": 0 } },
+    "works": { "name": "煤の工房", "image": null, "tint": "0xffffff", "field": { "fog": 0.12, "fogColor": "0xd8d0c0", "glow": "0x000000", "glowAlpha": 0, "farImage": "bg/32_bg_field_far_works.webp" } },
     "steam": { "name": "蒸気溜まり", "image": "bg/24_bg_stage_steam.webp", "tint": "0xc9dcff", "field": { "fog": 0.55, "fogColor": "0xe8f0ff", "glow": "0x9fc8ff", "glowAlpha": 0.08 } },
     "furnace": { "name": "赤熱炉", "image": "bg/25_bg_stage_furnace.webp", "tint": "0xffa585", "field": { "fog": 0.15, "fogColor": "0xffb080", "glow": "0xff4a10", "glowAlpha": 0.22 } },
     "prelude": { "name": "刻鐘の路地", "image": "bg/26_bg_stage_prelude.webp", "tint": "0xa898e0", "field": { "fog": 0.4, "fogColor": "0xb8a8e8", "glow": "0x5a30b0", "glowAlpha": 0.2 } },
