@@ -6,7 +6,7 @@
     "nanatsu": { "name": "ナナツ", "color": "#ffe9b8" },
     "hazure": { "name": "ハズレ", "color": "#b9a48a" }
   },
-  "box": { "durationMs": 4200, "maxQueueForRepeat": 1, "fontSize": 26, "rubySize": 13, "nameSize": 22 },
+  "box": { "durationMs": 4200, "maxQueueForRepeat": 1, "fontSize": 26, "rubySize": 15, "nameSize": 22 },
   "lines": [
     { "id": "t01", "trigger": "start", "speaker": "teko", "once": true, "text": "起きな、回し手。\n釜はもうあったまってるよ。" },
     { "id": "t02", "trigger": "start", "speaker": "teko", "once": true, "text": "この子が『めぐり釜』。\n街でただ1台、塔に逆らえる機械さ。" },
