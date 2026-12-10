@@ -27,10 +27,11 @@
   "field": {
     "viewLeft": 400, "viewTop": 0, "viewWidth": 880, "viewHeight": 720, "worldOriginY": 10000,
     "baseX": 110, "xScale": 1, "padRight": 160,
-    "groundTop": 440, "groundBottom": 612, "horizonY": 370,
+    "groundTop": 520, "groundBottom": 650, "horizonY": 370,
     "follow": { "lerp": 0.06, "leadPx": 120, "manualHoldMs": 5000, "dragThreshold": 12 },
     "parallax": { "far": 0.15, "mid": 0.45, "fog": 0.7 },
     "farImage": { "scale": 0.95, "offsetY": -40, "fallback": "works" },
+    "street": { "image": "bg/38_bg_field_street.webp", "scale": 1.2, "parallax": 1 },
     "stageFadeMs": 700,
     "camButtons": { "y": 676, "width": 130, "height": 70, "baseX": 480, "frontX": 990, "fontSize": 24 }
   },

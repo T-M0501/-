@@ -26,6 +26,8 @@ export interface FieldLayout {
   parallax: { far: number; mid: number; fog: number };
   /** 遠景の絵（slot.json の stages[*].field.farImage）。無いステージは fallback の絵に色をかけて使う */
   farImage: { scale: number; offsetY: number; fallback: string };
+  /** 道と手前の建物の絵（下の端を画面の下にそろえる）。絵が無ければ仮の中景と道を使う */
+  street: { image: string; scale: number; parallax: number };
   stageFadeMs: number;
   camButtons: { y: number; width: number; height: number; baseX: number; frontX: number; fontSize: number };
 }
@@ -64,6 +66,7 @@ export class FieldView {
   private farScale = 1;
   private mid!: Phaser.GameObjects.TileSprite;
   private ground!: Phaser.GameObjects.TileSprite;
+  private street: Phaser.GameObjects.TileSprite | null = null;
   private fog!: Phaser.GameObjects.TileSprite;
   private glow!: Phaser.GameObjects.Rectangle;
   private sky!: Phaser.GameObjects.Rectangle;
@@ -152,6 +155,10 @@ export class FieldView {
     this.far.tilePositionX = (this.camX * p.far) / this.farScale;
     this.mid.tilePositionX = this.camX * p.mid;
     this.ground.tilePositionX = this.camX;
+    if (this.street) {
+      this.street.x = this.camX;
+      this.street.tilePositionX = (this.camX * L.street.parallax) / L.street.scale;
+    }
     this.fog.tilePositionX = this.camX * p.fog + this.scene.time.now * 0.01;
     this.glow.x = this.camX;
     this.sky.x = this.camX;
@@ -291,6 +298,18 @@ export class FieldView {
       .tileSprite(0, o + L.groundTop - 20, this.W, L.viewHeight - L.groundTop + 40, 'fld_ground')
       .setOrigin(0, 0)
       .setDepth(-30);
+    if (s.textures.exists('fld_street')) {
+      const src = s.textures.get('fld_street').getSourceImage();
+      const sc = L.street.scale;
+      const h = src.height * sc;
+      this.street = s.add
+        .tileSprite(0, o + L.viewHeight - h, this.W, h, 'fld_street')
+        .setOrigin(0, 0)
+        .setTileScale(sc, sc)
+        .setDepth(-35);
+      this.mid.setVisible(false);
+      this.ground.setVisible(false);
+    }
     // 拠点（めぐり釜の外壁）の仮の絵
     const bx = L.baseX - 30;
     const g = s.add.graphics().setDepth(L.groundBottom + 50);
