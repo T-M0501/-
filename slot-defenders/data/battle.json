@@ -28,5 +28,5 @@
     "defeatDelayMs": 2500
   },
   "minSpacing": 52,
-  "junkWall": { "junkPerWall": 3, "hp": 120, "y": 520, "maxHpStack": 3, "image": "units/29_wall_junk_barricade.webp" }
+  "junkWall": { "junkPerWall": 3, "hp": 120, "y": 520, "maxHpStack": 3, "image": "units/49_wall_junk_upright.webp" }
 }

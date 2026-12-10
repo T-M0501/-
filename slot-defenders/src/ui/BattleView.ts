@@ -104,8 +104,12 @@ export class BattleView {
       alive.add(f.id);
       const s = this.sprites.get(f.id) ?? this.create(f);
       const p = this.at(f.x, f.y);
-      // 防壁は道をふさぐように立てる（p.y は防壁の奥の端）
-      if (f.wall) p.y = this.field.laneMidY - (this.field.laneDepth * this.opt.wallSpan) / 2;
+      // 防壁：縦長の絵は道の手前に立てる。横長の絵は道をふさぐように寝かせる（p.y は防壁の奥の端）
+      if (f.wall) {
+        p.y = s.img.getData('upright')
+          ? this.field.laneMidY + this.field.laneDepth / 2
+          : this.field.laneMidY - (this.field.laneDepth * this.opt.wallSpan) / 2;
+      }
       const d = this.field.depthOf(p.y);
       s.img.setDepth(f.wall ? d - 30 : d);
       this.animate(s, p.x, p.y, dtMs);
@@ -239,8 +243,11 @@ export class BattleView {
     const height = this.opt.displayHeight(f.side, f.kind) * (1 + (f.tier - 1) * this.opt.tierScaleStep);
     const p = this.at(f.x, f.y);
     const img = this.scene.add.image(p.x, p.y, key).setOrigin(0.5, 1);
-    if (f.wall) {
-      // 横長の防壁の絵を、道をふさぐ向きに立てる（横向きの絵が届くまでの仮）
+    if (f.wall && img.height > img.width) {
+      // 縦に積んだ防壁の絵（49）：そのまま立てる
+      img.setData('upright', true).setScale(height / img.height);
+    } else if (f.wall) {
+      // 横長の防壁の絵を、道をふさぐ向きに立てる
       img.setAngle(90).setOrigin(0, 0.5);
       img.setScale((this.field.laneDepth * this.opt.wallSpan) / img.width);
     } else {
