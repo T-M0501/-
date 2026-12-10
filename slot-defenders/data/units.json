@@ -4,7 +4,7 @@
       "hp": 64, "atk": 13, "range": 150, "attackIntervalMs": 800, "speed": 70, "splash": 0 },
     { "id": "heavy_mech", "name": "重装機兵", "image": "units/40_ally_heavy_mech_side.webp", "faceRight": true, "displayHeight": 156,
       "hp": 240, "atk": 22, "range": 44, "attackIntervalMs": 1100, "speed": 45, "splash": 0 },
-    { "id": "tesla", "name": "電撃技師", "image": "units/03_ally_tesla_engineer.webp", "displayHeight": 126,
+    { "id": "tesla", "name": "電撃技師", "image": "units/41_ally_tesla_engineer_side.webp", "faceRight": true, "displayHeight": 126,
       "hp": 56, "atk": 11, "range": 130, "attackIntervalMs": 1000, "speed": 60, "splash": 60 },
     { "id": "drone", "name": "偵察ドローン", "image": "units/04_ally_recon_drone.webp", "displayHeight": 105,
       "hp": 40, "atk": 6, "range": 110, "attackIntervalMs": 400, "speed": 120, "splash": 0 },
