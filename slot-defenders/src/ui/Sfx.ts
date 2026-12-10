@@ -41,10 +41,29 @@ class Sfx {
   private nextNote = 0;
   private step = 0;
   private timer: number | null = null;
+  private unlockBound = false;
 
-  /** 最初のタップで音を出せるようにする（iPhone などは、タップの中でしか音を始められない） */
-  unlockOn(target: { once: (ev: string, fn: () => void) => unknown }): void {
-    target.once('pointerdown', () => this.unlock());
+  /**
+   * タップで音を出せるようにする。ブラウザは「ユーザーの操作の中」でしか音を始めさせない。
+   * Android の Chrome は指を離したとき（pointerup / touchend / click）しか操作と認めないので、
+   * 触れたときだけでなく離したときにも試し、実際に鳴る状態になるまで毎回試し直す
+   */
+  unlockOn(): void {
+    if (this.unlockBound) return;
+    this.unlockBound = true;
+    const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    const tryUnlock = (): void => {
+      this.unlock();
+      if (this.ctx?.state === 'running') {
+        for (const ev of events) document.removeEventListener(ev, tryUnlock, true);
+      }
+    };
+    for (const ev of events) document.addEventListener(ev, tryUnlock, true);
+  }
+
+  /** 音が鳴る状態か（☰メニューなどで知らせる用） */
+  get ready(): boolean {
+    return this.ctx?.state === 'running';
   }
 
   private unlock(): void {
@@ -68,7 +87,16 @@ class Sfx {
         else void this.ctx.resume();
       });
     }
-    void this.ctx.resume();
+    // 無音を1つ鳴らす（古い Android / iPhone は、操作の中で音を1つ始めないと有効にならない）
+    const buf = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.ctx.destination);
+    src.start(0);
+    const ctx = this.ctx;
+    void ctx.resume().then(() => {
+      if (ctx.state === 'running' && this.bgmOn) this.startScheduler();
+    });
     if (this.bgmOn) this.startScheduler();
   }
 
@@ -171,6 +199,8 @@ class Sfx {
     if (!ctx || !this.bgmGain || ctx.state !== 'running') return;
     const p = bgmCfg[this.bgmMode];
     const stepDur = 60 / (bgmCfg.tempo * (p.tempoMult ?? 1)) / 2;
+    // 止まっていた間の音をまとめて鳴らさない（裏から戻ったとき・音が有効になったとき）
+    if (this.nextNote < ctx.currentTime) this.nextNote = ctx.currentTime + 0.05;
     while (this.nextNote < ctx.currentTime + 0.3) {
       const i = this.step % 16;
       const at = this.nextNote;

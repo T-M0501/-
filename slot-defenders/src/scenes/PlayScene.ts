@@ -280,7 +280,7 @@ export class PlayScene extends Phaser.Scene {
     this.fx.setJunk(this.battle.junk);
     // 音：最初のタップで鳴らせるようにし、BGM を始める
     sfx.setVolume(getSettings(this.registry));
-    sfx.unlockOn(this.input);
+    sfx.unlockOn();
     sfx.setBgmMode(this.machine.inBonus ? 'bonus' : 'normal');
     sfx.startBgm();
 
