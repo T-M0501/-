@@ -254,7 +254,7 @@ export class PlayScene extends Phaser.Scene {
       FONT,
       HUD_DEPTH + 20,
       (def) => this.buyUpgrade(def),
-      () => this.upgradePanel.setOpen(false),
+      () => this.setPanelOpen(false),
     );
 
     // シーンを始め直しても、毎フレームの処理が二重にならないよう、終わるときに外す
@@ -431,7 +431,7 @@ export class PlayScene extends Phaser.Scene {
       b.upgradeX,
       0x3a2f24,
       () => {
-        this.upgradePanel.setOpen(!this.upgradePanel.isOpen);
+        this.setPanelOpen(!this.upgradePanel.isOpen);
         if (this.upgradePanel.isOpen) this.say('upgradeOpened');
       },
       b.upgradeWidth,
@@ -722,6 +722,12 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------- 強化 ----------
 
+  /** 強化の画面を開け閉めする。開いている間は、台詞の吹き出しを画面の下へ逃がす */
+  private setPanelOpen(open: boolean): void {
+    this.upgradePanel.setOpen(open);
+    this.dialogue.moveTop(open ? layout.dialogue.panelOpenTop : layout.dialogue.top);
+  }
+
   private buyUpgrade(def: UpgradeDef): void {
     const r = buy(def, this.levels, this.coins);
     if (!r) return;
@@ -882,7 +888,7 @@ export class PlayScene extends Phaser.Scene {
     this.autoTimer = null;
     this.clearStopTimers();
     this.refreshButtons();
-    this.upgradePanel.setOpen(false);
+    this.setPanelOpen(false);
 
     const rw = layout.rewind;
     const W = layout.gameWidth;

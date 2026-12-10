@@ -64,6 +64,11 @@ export class DialogueBox {
     if (!this.isShowing) this.next();
   }
 
+  /** 吹き出しの上端を移す（強化の画面と重ならないように） */
+  moveTop(top: number): void {
+    this.container.y = top - this.opt.top;
+  }
+
   update(dtMs: number): void {
     if (!this.isShowing) return;
     this.remaining -= dtMs;

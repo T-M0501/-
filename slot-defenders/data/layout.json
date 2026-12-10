@@ -15,7 +15,7 @@
   "hud": { "margin": 24, "rowY": 24, "fontSize": 36, "barY": 82, "barWidth": 300, "barHeight": 18, "resultY": 268, "resultFontSize": 26, "bannerY": 400, "bannerFontSize": 56 },
   "battleView": { "tierScaleStep": 0.2, "depthHud": 3000, "bossBarWidth": 160, "bossReelSize": 40, "wallDisplayHeight": 50, "wallBarWidth": 120 },
   "upgradePanel": { "top": 118, "bottom": 648, "left": 16, "right": 704, "titleHeight": 56, "rowHeight": 58, "iconSize": 48, "buyWidth": 160, "buyHeight": 48, "fontSize": 24 },
-  "dialogue": { "left": 16, "top": 112, "width": 688, "height": 146 },
+  "dialogue": { "left": 16, "top": 112, "width": 688, "height": 146, "panelOpenTop": 656 },
   "retryButton": { "x": 548, "y": 330, "width": 300, "height": 60 },
   "slotInfo": { "x": 360, "y": 808, "fontSize": 22 },
   "noticeLamp": { "x": 218, "y": 714, "radius": 34, "color": "0xff5a2a" },
