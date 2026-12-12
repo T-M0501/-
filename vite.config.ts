@@ -10,11 +10,12 @@ export default defineConfig({
       input: {
         main: 'index.html',
         slotDefenders: 'slot-defenders/index.html',
+        hozuki: 'hozuki/index.html',
       },
     },
   },
   test: {
-    include: ['tests/**/*.test.ts', 'slot-defenders/tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'slot-defenders/tests/**/*.test.ts', 'hozuki/tests/**/*.test.ts'],
     environment: 'node',
   },
 });

@@ -64,6 +64,7 @@
 ```
 
 > `slot-defenders/` はROOTFALLとは別の企画（スロット×放置タワーディフェンス）。そのフォルダの作業では `slot-defenders/CLAUDE.md` に従う。
+> `hozuki/` も別の企画（和風の放置RPG）。そのフォルダの作業では `hozuki/CLAUDE.md` に従う。
 
 ## 4. 開発ルール（必ず守る）
 

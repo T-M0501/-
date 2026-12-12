@@ -1,0 +1,10 @@
+{
+  "baseHp": 100,
+  "baseAtk": 10,
+  "attackInterval": 0.8,
+  "walkSpeed": 1.5,
+  "baseRegen": 0.5,
+  "critRate": 0.05,
+  "critMultiplier": 2,
+  "minAttackInterval": 0.25
+}

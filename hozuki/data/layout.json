@@ -1,0 +1,12 @@
+{
+  "gameWidth": 720,
+  "gameHeight": 1280,
+  "pxPerMeter": 40,
+  "heroX": 200,
+  "groundY": 720,
+  "fieldTop": 220,
+  "fieldBottom": 860,
+  "buttonHeight": 96,
+  "autosaveSeconds": 10,
+  "font": "\"Hiragino Mincho ProN\", \"Yu Mincho\", \"Noto Serif JP\", serif"
+}
