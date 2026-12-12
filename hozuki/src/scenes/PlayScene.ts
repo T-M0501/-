@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import L from '../../data/layout.json';
 import { DATA } from '../data';
 import { createRng, type Rng } from '../systems/rng';
-import { buyUpgrade, newRun, step, upgradeCost, type RunEvent, type RunState } from '../systems/run';
+import { buyUpgrade, chooseGate, newRun, step, upgradeCost, type RunEvent, type RunState } from '../systems/run';
+import type { GateOption } from '../systems/types';
 import { heroStats } from '../systems/stats';
 import { buyPotential, gemsForRun, potentialCost } from '../systems/meta';
 import type { SaveData } from '../systems/save';
@@ -49,6 +50,8 @@ export class PlayScene extends Phaser.Scene {
   private upButtons = new Map<string, Button>();
   private autoButton!: Button;
   private overlay: Phaser.GameObjects.Container | null = null;
+  private gatePanel: Phaser.GameObjects.Container | null = null;
+  private gateTimer: Phaser.GameObjects.Text | null = null;
   private heroLunge = 0;
   private enemyFlash = 0;
 
@@ -120,6 +123,12 @@ export class PlayScene extends Phaser.Scene {
         case 'spawn':
           if (e.enemy.boss) this.floatText(W / 2, L.fieldTop + 120, `大妖「${e.enemy.name}」`, '#ff8a7a', 48);
           break;
+        case 'gate':
+          this.showGate(e.options);
+          break;
+        case 'gateChosen':
+          this.onGateChosen(e.option);
+          break;
         case 'dead':
           this.onDead();
           break;
@@ -148,7 +157,53 @@ export class PlayScene extends Phaser.Scene {
 
   private restart(): void {
     this.run = newRun(DATA, this.save.potLv);
+    this.hideGate();
     this.closeOverlay();
+  }
+
+  // ---------- 鳥居の門（2つから1つを選ぶ） ----------
+
+  private showGate(options: GateOption[]): void {
+    this.hideGate();
+    const c = this.add.container(0, 0);
+    const top = L.fieldTop + 20;
+    c.add(this.add.rectangle(0, L.fieldTop, W, L.fieldBottom - L.fieldTop, 0x0a0810, 0.55).setOrigin(0));
+    c.add(this.add.text(W / 2, top + 40, '鳥居の門 ― どちらをくぐる？', { fontFamily: FONT, fontSize: '36px', color: INK, stroke: '#000', strokeThickness: 4 }).setOrigin(0.5));
+    this.gateTimer = this.add.text(W / 2, top + 90, '', { fontFamily: FONT, fontSize: '22px', color: '#c8b890' }).setOrigin(0.5);
+    c.add(this.gateTimer);
+    const bw = (W - 48) / options.length;
+    options.forEach((o, i) => {
+      const x = 16 + i * (bw + 16);
+      const y = top + 130;
+      const h = 300;
+      const bg = this.add.rectangle(x, y, bw, h, 0x2a1a14, 0.95).setOrigin(0).setStrokeStyle(4, SHU).setInteractive();
+      const g = this.add.graphics();
+      // 門の形（柱2本と笠木）
+      g.fillStyle(SHU, 1);
+      g.fillRect(x + bw * 0.22, y + 40, 12, 120);
+      g.fillRect(x + bw * 0.78 - 12, y + 40, 12, 120);
+      g.fillRect(x + bw * 0.12, y + 30, bw * 0.76, 14);
+      g.fillRect(x + bw * 0.18, y + 62, bw * 0.64, 8);
+      const name = this.add.text(x + bw / 2, y + 200, o.name, { fontFamily: FONT, fontSize: '32px', color: INK, fontStyle: 'bold' }).setOrigin(0.5);
+      const desc = this.add.text(x + bw / 2, y + 250, o.desc.replace('{v}', String(o.value)), { fontFamily: FONT, fontSize: '26px', color: GOLD }).setOrigin(0.5);
+      bg.on('pointerdown', () => {
+        const opt = chooseGate(DATA, this.run, this.save.potLv, i);
+        if (opt) this.onGateChosen(opt);
+      });
+      c.add([bg, g, name, desc]);
+    });
+    this.gatePanel = c;
+  }
+
+  private onGateChosen(o: GateOption): void {
+    this.hideGate();
+    this.floatText(W / 2, L.fieldTop + 160, `${o.name}をくぐった`, GOLD, 36);
+  }
+
+  private hideGate(): void {
+    this.gatePanel?.destroy();
+    this.gatePanel = null;
+    this.gateTimer = null;
   }
 
   // ---------- 描画：背景 ----------
@@ -344,7 +399,7 @@ export class PlayScene extends Phaser.Scene {
 
   private refresh(): void {
     const r = this.run;
-    const s = heroStats(DATA, r.runLv, this.save.potLv);
+    const s = heroStats(DATA, r.runLv, this.save.potLv, r.buffs);
     this.drawScroll();
     this.hero.setX(L.heroX + this.heroLunge * 20);
     this.drawEnemy();
@@ -368,6 +423,10 @@ export class PlayScene extends Phaser.Scene {
       b.title.setText(`${u.name}  Lv${r.runLv[u.id] ?? 0}`);
       b.sub.setText(`${u.desc.replace('{v}', String(u.perLevel))}　小判 ${cost}`);
       b.setEnabled(r.coins >= cost && !r.dead);
+    }
+    if (this.gateTimer && r.gate) {
+      const left = Math.max(0, Math.ceil(DATA.gates.autoPickSeconds - r.gate.waited));
+      this.gateTimer.setText(`${left}秒で左の門を自動で選びます`);
     }
     this.autoButton.sub.setText(this.autoBuy ? 'オン' : 'オフ');
     this.autoButton.bg.setStrokeStyle(3, this.autoBuy ? 0xe8b84a : 0x8a6a40);

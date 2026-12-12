@@ -1,0 +1,16 @@
+{
+  "_comment": "鳥居の門：道の途中で2つの門から1つを選ぶ。選んだ効果はその旅のあいだ続く（倒れたら消える）",
+  "firstAt": 50,
+  "every": 100,
+  "choices": 2,
+  "autoPickSeconds": 8,
+  "options": [
+    { "id": "atk",   "name": "鬼斬りの門",   "desc": "攻撃 +{v}%",       "stat": "atkPct",   "value": 25, "weight": 30 },
+    { "id": "hp",    "name": "金剛の門",     "desc": "体力 +{v}%",       "stat": "hpPct",    "value": 30, "weight": 30 },
+    { "id": "speed", "name": "疾風の門",     "desc": "攻撃の速さ +{v}%", "stat": "speedPct", "value": 20, "weight": 20 },
+    { "id": "crit",  "name": "心眼の門",     "desc": "会心率 +{v}%",     "stat": "critPct",  "value": 8,  "weight": 15 },
+    { "id": "coin",  "name": "招き猫の門",   "desc": "小判 +{v}%",       "stat": "coinPct",  "value": 40, "weight": 20 },
+    { "id": "regen", "name": "湯治の門",     "desc": "毎秒回復 +{v}",    "stat": "regen",    "value": 3,  "weight": 15 },
+    { "id": "heal",  "name": "御神水の門",   "desc": "体力を{v}%回復",   "stat": "healPct",  "value": 60, "weight": 15 }
+  ]
+}

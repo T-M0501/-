@@ -1,7 +1,7 @@
 import { weightedPick, type Rng } from './rng';
 import { levelCost } from './cost';
 import { heroStats, type HeroStats } from './stats';
-import type { GameData, Levels } from './types';
+import type { Buffs, GameData, GateOption, Levels } from './types';
 
 /** 道中の敵 */
 export interface Enemy {
@@ -34,6 +34,11 @@ export interface RunState {
   kills: number;
   bossKills: number;
   dead: boolean;
+  /** 鳥居の門の前で選んでいる途中なら、その選択肢 */
+  gate: { at: number; options: GateOption[]; waited: number } | null;
+  nextGateAt: number;
+  /** 選んだ門の効果の合計 */
+  buffs: Buffs;
 }
 
 export type RunEvent =
@@ -41,6 +46,8 @@ export type RunEvent =
   | { type: 'heroHit'; damage: number; crit: boolean }
   | { type: 'enemyHit'; damage: number }
   | { type: 'kill'; enemy: Enemy; coin: number }
+  | { type: 'gate'; options: GateOption[] }
+  | { type: 'gateChosen'; option: GateOption; auto: boolean }
   | { type: 'dead' };
 
 export function newRun(data: GameData, potLv: Levels): RunState {
@@ -57,7 +64,42 @@ export function newRun(data: GameData, potLv: Levels): RunState {
     kills: 0,
     bossKills: 0,
     dead: false,
+    gate: null,
+    nextGateAt: data.gates.firstAt,
+    buffs: {},
   };
+}
+
+/** 門の選択肢を重みつきで、重ならないように選ぶ */
+export function rollGateOptions(data: GameData, rng: Rng): GateOption[] {
+  const pool = [...data.gates.options];
+  const out: GateOption[] = [];
+  while (out.length < data.gates.choices && pool.length > 0) {
+    const id = weightedPick(rng, Object.fromEntries(pool.map((o) => [o.id, o.weight])));
+    const i = pool.findIndex((o) => o.id === id);
+    out.push(pool[i]);
+    pool.splice(i, 1);
+  }
+  return out;
+}
+
+/** 門を1つ選ぶ。回復の門はその場で回復、ほかはその旅のあいだ効果が続く */
+export function chooseGate(data: GameData, state: RunState, potLv: Levels, index: number): GateOption | null {
+  const g = state.gate;
+  if (!g || state.dead) return null;
+  const opt = g.options[index];
+  if (!opt) return null;
+  const before = heroStats(data, state.runLv, potLv, state.buffs);
+  if (opt.stat === 'healPct') {
+    state.hp = Math.min(before.maxHp, state.hp + (before.maxHp * opt.value) / 100);
+  } else {
+    state.buffs = { ...state.buffs, [opt.stat]: (state.buffs[opt.stat] ?? 0) + opt.value };
+    const after = heroStats(data, state.runLv, potLv, state.buffs);
+    state.hp += Math.max(0, after.maxHp - before.maxHp);
+  }
+  state.gate = null;
+  state.nextGateAt += data.gates.every;
+  return opt;
 }
 
 /** 距離 at の敵の強さの倍率 */
@@ -100,11 +142,28 @@ export function makeEnemy(data: GameData, rng: Rng, at: number, boss: boolean): 
 export function step(state: RunState, dt: number, data: GameData, potLv: Levels, rng: Rng): RunEvent[] {
   const ev: RunEvent[] = [];
   if (state.dead) return ev;
-  const s = heroStats(data, state.runLv, potLv);
+  const s = heroStats(data, state.runLv, potLv, state.buffs);
   state.hp = Math.min(s.maxHp, state.hp + s.regen * dt);
+
+  // 門の前：選ぶまで止まる。放っておいても止まらないよう、一定時間で最初の門を自動で選ぶ
+  if (state.gate) {
+    state.gate.waited += dt;
+    if (state.gate.waited >= data.gates.autoPickSeconds) {
+      const option = chooseGate(data, state, potLv, 0);
+      if (option) ev.push({ type: 'gateChosen', option, auto: true });
+    }
+    return ev;
+  }
 
   if (!state.enemy) {
     state.distance += s.walkSpeed * dt;
+    // 敵より手前に門があれば、先に門で止まる
+    if (state.distance >= state.nextGateAt && state.nextGateAt <= Math.min(state.nextSpawnAt, state.nextBossAt)) {
+      state.distance = state.nextGateAt;
+      state.gate = { at: state.nextGateAt, options: rollGateOptions(data, rng), waited: 0 };
+      ev.push({ type: 'gate', options: state.gate.options });
+      return ev;
+    }
     // ボスの位置を先に置く（雑魚とボスが重なったらボスを優先）
     if (state.distance >= state.nextSpawnAt || state.distance >= state.nextBossAt) {
       const boss = state.nextBossAt <= state.nextSpawnAt + 1e-9 || state.distance >= state.nextBossAt;
@@ -164,10 +223,10 @@ export function buyUpgrade(data: GameData, state: RunState, potLv: Levels, id: s
   if (state.dead) return false;
   const cost = upgradeCost(data, state, id);
   if (state.coins < cost) return false;
-  const before: HeroStats = heroStats(data, state.runLv, potLv);
+  const before: HeroStats = heroStats(data, state.runLv, potLv, state.buffs);
   state.coins -= cost;
   state.runLv = { ...state.runLv, [id]: (state.runLv[id] ?? 0) + 1 };
-  const after = heroStats(data, state.runLv, potLv);
+  const after = heroStats(data, state.runLv, potLv, state.buffs);
   state.hp += Math.max(0, after.maxHp - before.maxHp);
   return true;
 }
