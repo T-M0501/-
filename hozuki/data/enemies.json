@@ -1,20 +1,30 @@
 {
+  "_comment": "妖怪の群れ。右から迫ってくる。強さは距離で伸びる（growthPer10m）",
   "base": {
-    "hp": 18,
-    "atk": 4,
-    "coin": 2
+    "hp": 9,
+    "atk": 3,
+    "coin": 1
   },
   "growthPer10m": {
     "hp": 0.09,
     "atk": 0.07,
     "coin": 0.05
   },
-  "spawnGap": {
-    "min": 6,
-    "max": 12
+  "spawn": {
+    "firstDelay": 1.5,
+    "interval": 1.8,
+    "intervalMin": 0.6,
+    "intervalShrinkPer100m": 0.35,
+    "groupMin": 1,
+    "groupMax": 3,
+    "groupGrowPer100m": 1,
+    "ahead": 14,
+    "aheadJitter": 2,
+    "maxAlive": 24
   },
-  "firstSpawnAt": 5,
+  "contactRange": 0.9,
   "bossEvery": 100,
+  "bossSpawnLead": 12,
   "bossGemBonus": 3,
   "enemies": [
     {
@@ -24,6 +34,7 @@
       "weight": 50,
       "hpMul": 1.0,
       "atkMul": 1.0,
+      "speed": 1.4,
       "interval": 1.2,
       "coinMul": 1.0,
       "color": "#c8443a",
@@ -34,10 +45,11 @@
       "name": "河童",
       "minDistance": 30,
       "weight": 30,
-      "hpMul": 1.4,
+      "hpMul": 1.6,
       "atkMul": 0.8,
+      "speed": 1.0,
       "interval": 1.0,
-      "coinMul": 1.2,
+      "coinMul": 1.3,
       "color": "#4f8f5b",
       "glyph": "河"
     },
@@ -46,10 +58,11 @@
       "name": "一つ目",
       "minDistance": 60,
       "weight": 25,
-      "hpMul": 0.8,
-      "atkMul": 1.5,
+      "hpMul": 0.7,
+      "atkMul": 1.3,
+      "speed": 2.2,
       "interval": 1.4,
-      "coinMul": 1.3,
+      "coinMul": 1.2,
       "color": "#7a5ca8",
       "glyph": "目"
     },
@@ -58,10 +71,11 @@
       "name": "天狗",
       "minDistance": 150,
       "weight": 20,
-      "hpMul": 1.6,
-      "atkMul": 1.3,
+      "hpMul": 1.8,
+      "atkMul": 1.4,
+      "speed": 1.8,
       "interval": 0.9,
-      "coinMul": 1.6,
+      "coinMul": 1.8,
       "color": "#b8382f",
       "glyph": "天"
     },
@@ -70,10 +84,11 @@
       "name": "ろくろ首",
       "minDistance": 250,
       "weight": 15,
-      "hpMul": 2.2,
+      "hpMul": 3.0,
       "atkMul": 1.1,
+      "speed": 0.8,
       "interval": 1.1,
-      "coinMul": 2.0,
+      "coinMul": 2.2,
       "color": "#d9c7a0",
       "glyph": "首"
     }
@@ -82,30 +97,33 @@
     {
       "id": "aooni",
       "name": "青鬼",
-      "hpMul": 6,
-      "atkMul": 1.6,
+      "hpMul": 40,
+      "atkMul": 4.0,
+      "speed": 0.6,
       "interval": 1.3,
-      "coinMul": 12,
+      "coinMul": 30,
       "color": "#3b5fa8",
       "glyph": "青"
     },
     {
       "id": "nue",
       "name": "鵺",
-      "hpMul": 7,
-      "atkMul": 1.8,
+      "hpMul": 45,
+      "atkMul": 4.5,
+      "speed": 0.8,
       "interval": 1.1,
-      "coinMul": 14,
+      "coinMul": 35,
       "color": "#5a4a3a",
       "glyph": "鵺"
     },
     {
       "id": "kyuubi",
       "name": "九尾の狐",
-      "hpMul": 8,
-      "atkMul": 2.0,
+      "hpMul": 50,
+      "atkMul": 5.0,
+      "speed": 0.7,
       "interval": 1.0,
-      "coinMul": 16,
+      "coinMul": 40,
       "color": "#e0a040",
       "glyph": "狐"
     }

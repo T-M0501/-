@@ -9,6 +9,7 @@ import { heroStats } from '../systems/stats';
 import { buyPotential, gemsForRun, potentialCost } from '../systems/meta';
 import type { SaveData } from '../systems/save';
 import { loadSave, writeSave } from '../save/store';
+import { FieldView } from '../ui/FieldView';
 
 const W = L.gameWidth;
 const H = L.gameHeight;
@@ -33,16 +34,7 @@ export class PlayScene extends Phaser.Scene {
   private saveTimer = 0;
 
   // 表示
-  private far!: Phaser.GameObjects.Graphics;
-  private near!: Phaser.GameObjects.Graphics;
-  private hero!: Phaser.GameObjects.Container;
-  private enemyView!: Phaser.GameObjects.Container;
-  private heroImage: Phaser.GameObjects.Image | null = null;
-  private enemyImage!: Phaser.GameObjects.Image;
-  private enemyBody!: Phaser.GameObjects.Graphics;
-  private enemyGlyph!: Phaser.GameObjects.Text;
-  private enemyName!: Phaser.GameObjects.Text;
-  private enemyHpBar!: Phaser.GameObjects.Graphics;
+  private field!: FieldView;
   private distText!: Phaser.GameObjects.Text;
   private bestText!: Phaser.GameObjects.Text;
   private coinText!: Phaser.GameObjects.Text;
@@ -55,8 +47,6 @@ export class PlayScene extends Phaser.Scene {
   private overlay: Phaser.GameObjects.Container | null = null;
   private gatePanel: Phaser.GameObjects.Container | null = null;
   private gateTimer: Phaser.GameObjects.Text | null = null;
-  private heroLunge = 0;
-  private enemyFlash = 0;
 
   constructor() {
     super('Play');
@@ -67,6 +57,7 @@ export class PlayScene extends Phaser.Scene {
     this.load.setPath(ART.basePath);
     if (ART.hero.walk) this.load.image('hero_walk', ART.hero.walk);
     if (ART.hero.attack) this.load.image('hero_attack', ART.hero.attack);
+    if (ART.road) this.load.image('bg_road', ART.road);
     for (const [id, file] of Object.entries(ART.enemies as Record<string, string | null>)) {
       if (file) this.load.image(`enemy_${id}`, file);
     }
@@ -77,12 +68,7 @@ export class PlayScene extends Phaser.Scene {
     this.rng = createRng(Date.now() >>> 0);
     this.run = newRun(DATA, this.save.potLv);
 
-    this.drawSky();
-    this.far = this.add.graphics();
-    this.near = this.add.graphics();
-    this.drawGround();
-    this.hero = this.makeHero();
-    this.makeEnemyView();
+    this.field = new FieldView(this);
     this.makeHeader();
     this.makePanel();
     this.refresh();
@@ -110,42 +96,18 @@ export class PlayScene extends Phaser.Scene {
       this.save.bestDistance = Math.max(this.save.bestDistance, this.run.distance);
       writeSave(this.save);
     }
-    this.heroLunge = Math.max(0, this.heroLunge - deltaMs / 120);
-    this.enemyFlash = Math.max(0, this.enemyFlash - deltaMs / 150);
+    this.field.draw(this.run, deltaMs, this.time.now);
     this.refresh();
   }
 
   // ---------- 進行 ----------
 
   private handle(events: RunEvent[]): void {
+    this.field.handle(events, this.run);
     for (const e of events) {
-      switch (e.type) {
-        case 'heroHit':
-          this.heroLunge = 1;
-          this.enemyFlash = 1;
-          this.floatText(L.heroX + 90, L.groundY - 150, e.crit ? `会心 ${e.damage}` : `${e.damage}`, e.crit ? GOLD : INK, e.crit ? 40 : 30);
-          break;
-        case 'enemyHit':
-          this.floatText(L.heroX, L.groundY - 160, `-${e.damage}`, '#ff6a5a', 28);
-          this.cameras.main.shake(80, 0.004);
-          break;
-        case 'kill':
-          this.floatText(L.heroX + 100, L.groundY - 200, `小判 +${e.coin}`, GOLD, 30);
-          if (e.enemy.boss) this.floatText(W / 2, L.fieldTop + 120, `${e.enemy.name} 討伐！`, GOLD, 48);
-          break;
-        case 'spawn':
-          if (e.enemy.boss) this.floatText(W / 2, L.fieldTop + 120, `大妖「${e.enemy.name}」`, '#ff8a7a', 48);
-          break;
-        case 'gate':
-          this.showGate(e.options);
-          break;
-        case 'gateChosen':
-          this.onGateChosen(e.option);
-          break;
-        case 'dead':
-          this.onDead();
-          break;
-      }
+      if (e.type === 'gate') this.showGate(e.options);
+      else if (e.type === 'gateChosen') this.onGateChosen(e.option);
+      else if (e.type === 'dead') this.onDead();
     }
   }
 
@@ -170,6 +132,7 @@ export class PlayScene extends Phaser.Scene {
 
   private restart(): void {
     this.run = newRun(DATA, this.save.potLv);
+    this.field.reset();
     this.hideGate();
     this.closeOverlay();
   }
@@ -210,182 +173,13 @@ export class PlayScene extends Phaser.Scene {
 
   private onGateChosen(o: GateOption): void {
     this.hideGate();
-    this.floatText(W / 2, L.fieldTop + 160, `${o.name}をくぐった`, GOLD, 36);
+    this.field.floatText(W / 2, L.fieldTop + 160, `${o.name}をくぐった`, GOLD, 36, true);
   }
 
   private hideGate(): void {
     this.gatePanel?.destroy();
     this.gatePanel = null;
     this.gateTimer = null;
-  }
-
-  // ---------- 描画：背景 ----------
-
-  private drawSky(): void {
-    const g = this.add.graphics();
-    // 夕暮れの空（藍 → 茜）
-    g.fillGradientStyle(0x1d1838, 0x1d1838, 0xc0603a, 0xc0603a, 1);
-    g.fillRect(0, L.fieldTop, W, L.groundY - L.fieldTop);
-    // 月
-    g.fillStyle(0xf6e7c1, 0.9);
-    g.fillCircle(W - 130, L.fieldTop + 110, 46);
-  }
-
-  private drawGround(): void {
-    const g = this.add.graphics();
-    g.fillStyle(0x2a1f1a, 1);
-    g.fillRect(0, L.groundY, W, L.fieldBottom - L.groundY);
-    g.fillStyle(0x4a3a2c, 1);
-    g.fillRect(0, L.groundY, W, 10);
-  }
-
-  /** 遠くの山と、近くの鳥居・灯籠。距離に合わせて流す */
-  private drawScroll(): void {
-    const d = this.run.distance;
-    const ppm = L.pxPerMeter;
-    this.far.clear();
-    this.far.fillStyle(0x2b2340, 1);
-    const off = (d * ppm * 0.15) % 360;
-    for (let x = -off - 360; x < W + 360; x += 360) {
-      this.far.fillTriangle(x, L.groundY, x + 180, L.groundY - 230, x + 360, L.groundY);
-      this.far.fillTriangle(x + 160, L.groundY, x + 290, L.groundY - 150, x + 420, L.groundY);
-    }
-    this.near.clear();
-    // 10m ごとに灯籠、50m ごとに鳥居
-    const start = Math.floor((d - L.heroX / ppm) / 10) * 10;
-    for (let m = start; m < d + (W - L.heroX) / ppm + 10; m += 10) {
-      const x = L.heroX + (m - d) * ppm;
-      if (m % 50 === 0 && m > 0) this.drawTorii(x);
-      else this.drawLantern(x);
-    }
-  }
-
-  private drawTorii(x: number): void {
-    const g = this.near;
-    const y = L.groundY;
-    g.fillStyle(SHU, 1);
-    g.fillRect(x - 70, y - 200, 14, 200);
-    g.fillRect(x + 56, y - 200, 14, 200);
-    g.fillRect(x - 95, y - 215, 190, 16);
-    g.fillRect(x - 80, y - 175, 160, 10);
-    g.fillStyle(0x1a1010, 1);
-    g.fillRect(x - 100, y - 225, 200, 10);
-  }
-
-  private drawLantern(x: number): void {
-    const g = this.near;
-    const y = L.groundY;
-    g.fillStyle(0x5a5048, 1);
-    g.fillRect(x - 5, y - 60, 10, 60);
-    g.fillRect(x - 16, y - 70, 32, 8);
-    g.fillStyle(0xf0b860, 0.85);
-    g.fillRect(x - 11, y - 92, 22, 22);
-    g.fillStyle(0x5a5048, 1);
-    g.fillTriangle(x - 20, y - 92, x, y - 108, x + 20, y - 92);
-  }
-
-  // ---------- 描画：主人公と敵 ----------
-  // 絵があれば絵を、無ければ図形の仮の絵を出す
-
-  private makeHero(): Phaser.GameObjects.Container {
-    if (this.textures.exists('hero_walk')) {
-      this.heroImage = this.add.image(0, 0, 'hero_walk').setOrigin(0.5, 1);
-      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
-      return this.add.container(L.heroX, L.groundY, [this.heroImage]);
-    }
-    const g = this.add.graphics();
-    // 袴
-    g.fillStyle(0x2c3550, 1);
-    g.fillTriangle(-26, 0, 26, 0, 0, -60);
-    // 胴
-    g.fillStyle(0x6a2a2a, 1);
-    g.fillRect(-18, -100, 36, 50);
-    // 頭と笠
-    g.fillStyle(0xe8d0b0, 1);
-    g.fillCircle(0, -114, 14);
-    g.fillStyle(0xb89a5a, 1);
-    g.fillTriangle(-34, -116, 34, -116, 0, -140);
-    // 刀
-    g.lineStyle(5, 0xdfe6ee, 1);
-    g.lineBetween(14, -80, 70, -120);
-    return this.add.container(L.heroX, L.groundY, [g]);
-  }
-
-  private makeEnemyView(): void {
-    this.enemyBody = this.add.graphics();
-    this.enemyGlyph = this.add.text(0, -70, '', { fontFamily: FONT, fontSize: '48px', color: '#1a1010', fontStyle: 'bold' }).setOrigin(0.5);
-    this.enemyName = this.add.text(0, -190, '', { fontFamily: FONT, fontSize: '26px', color: INK }).setOrigin(0.5);
-    this.enemyHpBar = this.add.graphics();
-    this.enemyImage = this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 1).setVisible(false);
-    this.enemyView = this.add.container(0, L.groundY, [this.enemyBody, this.enemyImage, this.enemyGlyph, this.enemyName, this.enemyHpBar]);
-    this.enemyView.setVisible(false);
-  }
-
-  private drawEnemy(): void {
-    const e = this.run.enemy;
-    if (!e) {
-      this.enemyView.setVisible(false);
-      return;
-    }
-    this.enemyView.setVisible(true);
-    const scale = e.boss ? 1.6 : 1;
-    const x = L.heroX + 110 + (e.at - this.run.distance) * L.pxPerMeter;
-    this.enemyView.setPosition(x + this.enemyFlash * 8, L.groundY);
-    const g = this.enemyBody;
-    g.clear();
-    const key = `enemy_${e.id}`;
-    if (this.textures.exists(key)) {
-      // 絵がある妖怪：絵を出し、名前と体力の棒は絵の上に置く
-      const h = e.boss ? ART.bossHeight : ART.enemyHeight;
-      this.enemyImage.setTexture(key).setVisible(true);
-      this.enemyImage.setScale(h / this.enemyImage.height);
-      if (this.enemyFlash > 0.5) this.enemyImage.setTintFill(0xffffff);
-      else this.enemyImage.clearTint();
-      this.enemyGlyph.setVisible(false);
-      this.enemyName.setText(e.name).setY(-h - 40);
-      this.drawEnemyHp(e.hp, e.maxHp, -h - 18, e.boss ? 1.6 : 1);
-      return;
-    }
-    this.enemyImage.setVisible(false);
-    this.enemyGlyph.setVisible(true);
-    const col = Phaser.Display.Color.HexStringToColor(e.color).color;
-    g.fillStyle(this.enemyFlash > 0.5 ? 0xffffff : col, 1);
-    g.fillEllipse(0, -60 * scale, 90 * scale, 120 * scale);
-    // 角
-    g.fillStyle(0xf3e6c8, 1);
-    g.fillTriangle(-24 * scale, -112 * scale, -12 * scale, -112 * scale, -20 * scale, -140 * scale);
-    g.fillTriangle(12 * scale, -112 * scale, 24 * scale, -112 * scale, 20 * scale, -140 * scale);
-    this.enemyGlyph.setText(e.glyph).setY(-60 * scale).setScale(scale);
-    this.enemyName.setText(e.name).setY(-170 * scale);
-    this.drawEnemyHp(e.hp, e.maxHp, -152 * scale, scale);
-  }
-
-  private drawEnemyHp(hp: number, maxHp: number, y: number, scale: number): void {
-    const bw = 120 * scale;
-    this.enemyHpBar.clear();
-    this.enemyHpBar.fillStyle(0x000000, 0.6);
-    this.enemyHpBar.fillRect(-bw / 2, y, bw, 10);
-    this.enemyHpBar.fillStyle(SHU, 1);
-    this.enemyHpBar.fillRect(-bw / 2, y, (bw * Math.max(0, hp)) / maxHp, 10);
-  }
-
-  /** 主人公の絵：歩いている間は小さく上下に揺らし、斬るときは攻撃の絵（あれば）にする */
-  private animateHero(): void {
-    if (!this.heroImage) return;
-    const walking = !this.run.enemy && !this.run.gate && !this.run.dead;
-    const bob = walking ? Math.abs(Math.sin((this.time.now / ART.hero.bobMs) * Math.PI)) * ART.hero.bobPx : 0;
-    this.heroImage.setY(-bob);
-    const attacking = this.heroLunge > 0.3 && this.textures.exists('hero_attack');
-    const key = attacking ? 'hero_attack' : 'hero_walk';
-    if (this.heroImage.texture.key !== key) {
-      this.heroImage.setTexture(key);
-      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
-    }
-  }
-
-  private floatText(x: number, y: number, s: string, color: string, size: number): void {
-    const t = this.add.text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#000', strokeThickness: 4 }).setOrigin(0.5);
-    this.tweens.add({ targets: t, y: y - 60, alpha: 0, duration: 900, onComplete: () => t.destroy() });
   }
 
   // ---------- 画面上部 ----------
@@ -452,10 +246,6 @@ export class PlayScene extends Phaser.Scene {
   private refresh(): void {
     const r = this.run;
     const s = heroStats(DATA, r.runLv, this.save.potLv, r.buffs);
-    this.drawScroll();
-    this.hero.setX(L.heroX + this.heroLunge * 20);
-    this.animateHero();
-    this.drawEnemy();
     this.distText.setText(`${Math.floor(r.distance)} m`);
     this.bestText.setText(`最高記録 ${Math.floor(Math.max(this.save.bestDistance, r.distance))} m`);
     this.coinText.setText(`小判 ${r.coins}`);
@@ -468,7 +258,7 @@ export class PlayScene extends Phaser.Scene {
     this.hpBar.fillStyle(0x5aa860, 1);
     this.hpBar.fillRect(16, L.fieldBottom + 14, (bw * r.hp) / s.maxHp, 32);
     this.hpText.setText(`体力 ${Math.ceil(r.hp)} / ${s.maxHp}`);
-    this.statText.setText(`攻撃 ${s.atk}  ・  攻撃間隔 ${s.attackInterval.toFixed(2)}秒  ・  回復 ${s.regen.toFixed(1)}/秒`);
+    this.statText.setText(`攻撃 ${s.atk} ・ ${s.attackInterval.toFixed(2)}秒ごとに${s.projectiles}本 ・ 貫通${s.pierce} ・ 射程${s.range}m ・ 回復${s.regen.toFixed(1)}`);
 
     for (const u of DATA.upgrades.upgrades) {
       const b = this.upButtons.get(u.id)!;

@@ -8,6 +8,13 @@ export interface HeroStats {
   critRate: number;
   critMultiplier: number;
   walkSpeed: number;
+  /** 射程（m） */
+  range: number;
+  /** 1回に投げる本数（近い敵から順に狙う） */
+  projectiles: number;
+  /** 1本が貫く数（0なら1体で消える） */
+  pierce: number;
+  projectileSpeed: number;
   coinMul: number;
   gemMul: number;
 }
@@ -33,6 +40,10 @@ export function heroStats(data: GameData, runLv: Levels, potLv: Levels, buffs: B
     critRate: Math.min(1, h.critRate + (sum(p, potLv, 'critPct') + b('critPct')) / 100),
     critMultiplier: h.critMultiplier,
     walkSpeed: h.walkSpeed * (1 + sum(p, potLv, 'walkPct') / 100),
+    range: h.range + b('range'),
+    projectiles: h.projectiles + b('projectiles'),
+    pierce: h.pierce + b('pierce'),
+    projectileSpeed: h.projectileSpeed,
     coinMul: 1 + (sum(p, potLv, 'coinPct') + b('coinPct')) / 100,
     gemMul: 1 + sum(p, potLv, 'gemPct') / 100,
   };

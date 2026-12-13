@@ -3,15 +3,26 @@ import { levelCost } from './cost';
 import { heroStats, type HeroStats } from './stats';
 import type { Buffs, GameData, GateOption, Levels } from './types';
 
-/** 道中の敵 */
+/**
+ * 道中のしくみ（横から見た1本の道）
+ * - 主人公は右へ歩く。妖怪の群れは右から迫ってくる
+ * - 主人公は射程内のいちばん近い妖怪へ手裏剣を投げる（本数・貫通は門で増える）
+ * - 妖怪が主人公に触れると、その場で殴ってくる。触れている間は主人公も進めない
+ * 位置はすべて道の上の距離（m）で持つ。描画の上下の位置（lane）は見た目だけに使う
+ */
+
 export interface Enemy {
+  uid: number;
   id: string;
   name: string;
   glyph: string;
   color: string;
   boss: boolean;
-  /** 出てくる位置（m） */
-  at: number;
+  /** 道の上の位置（m） */
+  pos: number;
+  /** 見た目の上下の位置（-1〜1）。ロジックには使わない */
+  lane: number;
+  speed: number;
   hp: number;
   maxHp: number;
   atk: number;
@@ -21,16 +32,36 @@ export interface Enemy {
   cooldown: number;
 }
 
-/** 1回の旅（倒れるまで）。倒れたら新しく作り直して 0m から */
+export interface Projectile {
+  uid: number;
+  /** 道の上の位置（m） */
+  pos: number;
+  /** 投げた位置（描画用） */
+  from: number;
+  /** 狙った妖怪（描画で上下の位置を合わせるため） */
+  targetUid: number;
+  damage: number;
+  crit: boolean;
+  /** あと何体貫けるか */
+  pierceLeft: number;
+  hit: number[];
+  /** ここまで飛んだら消える（m） */
+  maxPos: number;
+}
+
 export interface RunState {
   distance: number;
   hp: number;
   coins: number;
   runLv: Levels;
-  enemy: Enemy | null;
-  nextSpawnAt: number;
-  nextBossAt: number;
+  enemies: Enemy[];
+  projectiles: Projectile[];
+  nextUid: number;
+  spawnTimer: number;
   heroCooldown: number;
+  nextBossAt: number;
+  /** いま出ているボス（倒すまで nextBossAt から先へ進めない） */
+  bossUid: number | null;
   kills: number;
   bossKills: number;
   dead: boolean;
@@ -43,8 +74,9 @@ export interface RunState {
 
 export type RunEvent =
   | { type: 'spawn'; enemy: Enemy }
-  | { type: 'heroHit'; damage: number; crit: boolean }
-  | { type: 'enemyHit'; damage: number }
+  | { type: 'throw'; projectile: Projectile }
+  | { type: 'hit'; enemy: Enemy; damage: number; crit: boolean }
+  | { type: 'enemyHit'; enemy: Enemy; damage: number }
   | { type: 'kill'; enemy: Enemy; coin: number }
   | { type: 'gate'; options: GateOption[] }
   | { type: 'gateChosen'; option: GateOption; auto: boolean }
@@ -57,16 +89,66 @@ export function newRun(data: GameData, potLv: Levels): RunState {
     hp: s.maxHp,
     coins: 0,
     runLv: {},
-    enemy: null,
-    nextSpawnAt: data.enemies.firstSpawnAt,
-    nextBossAt: data.enemies.bossEvery,
+    enemies: [],
+    projectiles: [],
+    nextUid: 1,
+    spawnTimer: data.enemies.spawn.firstDelay,
     heroCooldown: 0,
+    nextBossAt: data.enemies.bossEvery,
+    bossUid: null,
     kills: 0,
     bossKills: 0,
     dead: false,
     gate: null,
     nextGateAt: data.gates.firstAt,
     buffs: {},
+  };
+}
+
+/** 距離 at の敵の強さの倍率 */
+export function growth(rate: number, at: number): number {
+  return Math.pow(1 + rate, at / 10);
+}
+
+/** 妖怪を1体作る。強さは「いまの距離」で決まる */
+export function makeEnemy(data: GameData, rng: Rng, distance: number, pos: number, boss: boolean, uid = 0): Enemy {
+  const e = data.enemies;
+  let def: (typeof e.enemies)[number] | (typeof e.bosses)[number];
+  if (boss) {
+    const idx = Math.max(0, Math.round(distance / e.bossEvery) - 1) % e.bosses.length;
+    def = e.bosses[idx];
+  } else {
+    const pool = e.enemies.filter((d) => d.minDistance <= distance);
+    const id = weightedPick(rng, Object.fromEntries(pool.map((d) => [d.id, d.weight])));
+    def = pool.find((d) => d.id === id)!;
+  }
+  const hp = Math.round(e.base.hp * def.hpMul * growth(e.growthPer10m.hp, distance));
+  return {
+    uid,
+    id: def.id,
+    name: def.name,
+    glyph: def.glyph,
+    color: def.color,
+    boss,
+    pos,
+    lane: boss ? 0 : rng.range(-1, 1),
+    speed: def.speed,
+    hp,
+    maxHp: hp,
+    atk: Math.max(1, Math.round(e.base.atk * def.atkMul * growth(e.growthPer10m.atk, distance))),
+    interval: def.interval,
+    coin: Math.max(1, Math.round(e.base.coin * def.coinMul * growth(e.growthPer10m.coin, distance))),
+    cooldown: def.interval * 0.5,
+  };
+}
+
+/** いまの距離での、群れが出る間隔（秒）と1回の数の上限 */
+export function spawnRate(data: GameData, distance: number): { interval: number; groupMax: number } {
+  const sp = data.enemies.spawn;
+  const k = distance / 100;
+  return {
+    interval: Math.max(sp.intervalMin, sp.interval / (1 + sp.intervalShrinkPer100m * k)),
+    groupMax: sp.groupMax + Math.floor(sp.groupGrowPer100m * k),
   };
 }
 
@@ -99,53 +181,55 @@ export function chooseGate(data: GameData, state: RunState, potLv: Levels, index
   }
   state.gate = null;
   state.nextGateAt += data.gates.every;
+  // ボスの位置と重なる門は飛ばす
+  if (state.nextGateAt % data.enemies.bossEvery === 0) state.nextGateAt += data.gates.every;
   return opt;
 }
 
-/** 距離 at の敵の強さの倍率 */
-export function growth(rate: number, at: number): number {
-  return Math.pow(1 + rate, at / 10);
+function spawnGroup(data: GameData, state: RunState, rng: Rng, ev: RunEvent[]): void {
+  const sp = data.enemies.spawn;
+  const { groupMax } = spawnRate(data, state.distance);
+  const n = rng.int(sp.groupMin, groupMax);
+  for (let i = 0; i < n && state.enemies.length < sp.maxAlive; i++) {
+    const pos = state.distance + sp.ahead + rng.range(0, sp.aheadJitter) + i * 0.6;
+    const e = makeEnemy(data, rng, state.distance, pos, false, state.nextUid++);
+    state.enemies.push(e);
+    ev.push({ type: 'spawn', enemy: e });
+  }
 }
 
-export function makeEnemy(data: GameData, rng: Rng, at: number, boss: boolean): Enemy {
-  const e = data.enemies;
-  let def: { id: string; name: string; glyph: string; color: string; hpMul: number; atkMul: number; interval: number; coinMul: number };
-  if (boss) {
-    const idx = Math.floor(at / e.bossEvery - 1) % e.bosses.length;
-    def = e.bosses[idx];
-  } else {
-    const pool = e.enemies.filter((d) => d.minDistance <= at);
-    const id = weightedPick(rng, Object.fromEntries(pool.map((d) => [d.id, d.weight])));
-    def = pool.find((d) => d.id === id)!;
+function spawnBoss(data: GameData, state: RunState, rng: Rng, ev: RunEvent[]): void {
+  const e = makeEnemy(data, rng, state.nextBossAt, state.nextBossAt + 1, true, state.nextUid++);
+  state.bossUid = e.uid;
+  state.enemies.push(e);
+  ev.push({ type: 'spawn', enemy: e });
+}
+
+function damage(state: RunState, e: Enemy, dmg: number, crit: boolean, s: HeroStats, ev: RunEvent[]): void {
+  e.hp -= dmg;
+  ev.push({ type: 'hit', enemy: e, damage: dmg, crit });
+  if (e.hp > 0) return;
+  const coin = Math.round(e.coin * s.coinMul);
+  state.coins += coin;
+  state.kills += 1;
+  if (e.boss) {
+    state.bossKills += 1;
+    state.bossUid = null; // 次のボスの位置は、片づけのときに進める（step の 6.）
   }
-  const hp = Math.round(e.base.hp * def.hpMul * growth(e.growthPer10m.hp, at));
-  return {
-    id: def.id,
-    name: def.name,
-    glyph: def.glyph,
-    color: def.color,
-    boss,
-    at,
-    hp,
-    maxHp: hp,
-    atk: Math.max(1, Math.round(e.base.atk * def.atkMul * growth(e.growthPer10m.atk, at))),
-    interval: def.interval,
-    coin: Math.max(1, Math.round(e.base.coin * def.coinMul * growth(e.growthPer10m.coin, at))),
-    cooldown: def.interval * 0.5,
-  };
+  ev.push({ type: 'kill', enemy: e, coin });
 }
 
 /**
- * dt 秒すすめる。主人公は右へ歩き、敵の位置に着いたら止まって斬り合う。
- * 状態は書きかえる。起きたことを返す。
+ * dt 秒すすめる。状態は書きかえる。起きたことを返す。
  */
 export function step(state: RunState, dt: number, data: GameData, potLv: Levels, rng: Rng): RunEvent[] {
   const ev: RunEvent[] = [];
   if (state.dead) return ev;
   const s = heroStats(data, state.runLv, potLv, state.buffs);
+  const contact = data.enemies.contactRange;
   state.hp = Math.min(s.maxHp, state.hp + s.regen * dt);
 
-  // 門の前：選ぶまで止まる。放っておいても止まらないよう、一定時間で最初の門を自動で選ぶ
+  // 門の前：選ぶまで世界が止まる。放っておいても止まらないよう、一定時間で最初の門を自動で選ぶ
   if (state.gate) {
     state.gate.waited += dt;
     if (state.gate.waited >= data.gates.autoPickSeconds) {
@@ -155,59 +239,110 @@ export function step(state: RunState, dt: number, data: GameData, potLv: Levels,
     return ev;
   }
 
-  if (!state.enemy) {
-    state.distance += s.walkSpeed * dt;
-    // 敵より手前に門があれば、先に門で止まる
-    if (state.distance >= state.nextGateAt && state.nextGateAt <= Math.min(state.nextSpawnAt, state.nextBossAt)) {
-      state.distance = state.nextGateAt;
-      state.gate = { at: state.nextGateAt, options: rollGateOptions(data, rng), waited: 0 };
-      ev.push({ type: 'gate', options: state.gate.options });
-      return ev;
+  // 1. 歩く（妖怪に触れている間は進めない。ボスがいる間はボスの位置より先へ進めない）
+  const blocked = state.enemies.some((e) => e.pos - state.distance <= contact);
+  if (!blocked) {
+    let next = state.distance + s.walkSpeed * dt;
+    if (state.bossUid !== null) next = Math.min(next, state.nextBossAt);
+    // 門は、まわりに妖怪がいないときだけ開く（群れの途中で止めない）
+    if (next >= state.nextGateAt && state.bossUid === null) {
+      next = state.nextGateAt;
+      if (state.enemies.length === 0) {
+        state.distance = next;
+        state.gate = { at: next, options: rollGateOptions(data, rng), waited: 0 };
+        state.projectiles = [];
+        ev.push({ type: 'gate', options: state.gate.options });
+        return ev;
+      }
     }
-    // ボスの位置を先に置く（雑魚とボスが重なったらボスを優先）
-    if (state.distance >= state.nextSpawnAt || state.distance >= state.nextBossAt) {
-      const boss = state.nextBossAt <= state.nextSpawnAt + 1e-9 || state.distance >= state.nextBossAt;
-      const at = boss ? state.nextBossAt : state.nextSpawnAt;
-      state.distance = Math.min(state.distance, at);
-      state.enemy = makeEnemy(data, rng, at, boss);
-      if (boss) state.nextBossAt += data.enemies.bossEvery;
-      state.nextSpawnAt = at + rng.range(data.enemies.spawnGap.min, data.enemies.spawnGap.max);
-      if (state.nextSpawnAt >= state.nextBossAt) state.nextSpawnAt = state.nextBossAt;
-      state.heroCooldown = Math.min(state.heroCooldown, s.attackInterval * 0.3);
-      ev.push({ type: 'spawn', enemy: state.enemy });
-    }
-    return ev;
+    state.distance = next;
   }
 
-  const e = state.enemy;
-  state.heroCooldown -= dt;
-  while (state.heroCooldown <= 0 && e.hp > 0) {
-    state.heroCooldown += s.attackInterval;
-    const crit = rng.chance(s.critRate);
-    const dmg = Math.round(s.atk * (crit ? s.critMultiplier : 1));
-    e.hp -= dmg;
-    ev.push({ type: 'heroHit', damage: dmg, crit });
+  // 2. 群れとボスを出す
+  if (state.bossUid === null && state.distance >= state.nextBossAt - data.enemies.bossSpawnLead) {
+    spawnBoss(data, state, rng, ev);
   }
-  if (e.hp <= 0) {
-    const coin = Math.round(e.coin * s.coinMul);
-    state.coins += coin;
-    state.kills += 1;
-    if (e.boss) state.bossKills += 1;
-    state.enemy = null;
-    state.heroCooldown = Math.max(state.heroCooldown, 0);
-    ev.push({ type: 'kill', enemy: e, coin });
-    return ev;
+  // 門の手前では新しい群れを出さない（門を開けるため）
+  const nearGate = state.nextGateAt - state.distance < data.enemies.spawn.ahead;
+  state.spawnTimer -= dt;
+  if (state.spawnTimer <= 0) {
+    state.spawnTimer += spawnRate(data, state.distance).interval;
+    if (state.bossUid === null && !nearGate) spawnGroup(data, state, rng, ev);
   }
-  e.cooldown -= dt;
-  while (e.cooldown <= 0) {
-    e.cooldown += e.interval;
-    state.hp -= e.atk;
-    ev.push({ type: 'enemyHit', damage: e.atk });
+
+  // 3. 妖怪が迫る・殴る
+  for (const e of state.enemies) {
+    const gap = e.pos - state.distance;
+    if (gap > contact) {
+      e.pos = Math.max(state.distance + contact * 0.8, e.pos - e.speed * dt);
+      continue;
+    }
+    e.cooldown -= dt;
+    while (e.cooldown <= 0) {
+      e.cooldown += e.interval;
+      state.hp -= e.atk;
+      ev.push({ type: 'enemyHit', enemy: e, damage: e.atk });
+    }
   }
   if (state.hp <= 0) {
     state.hp = 0;
     state.dead = true;
     ev.push({ type: 'dead' });
+    return ev;
+  }
+
+  // 4. 手裏剣を投げる（射程内の近い妖怪から、本数ぶん別々に狙う）
+  state.heroCooldown -= dt;
+  if (state.heroCooldown <= 0) {
+    const targets = state.enemies
+      .filter((e) => e.hp > 0 && e.pos - state.distance <= s.range)
+      .sort((a, b) => a.pos - b.pos);
+    if (targets.length === 0) {
+      state.heroCooldown = 0;
+    } else {
+      state.heroCooldown += s.attackInterval;
+      for (let i = 0; i < s.projectiles; i++) {
+        const t = targets[i % targets.length];
+        const crit = rng.chance(s.critRate);
+        const p: Projectile = {
+          uid: state.nextUid++,
+          pos: state.distance,
+          from: state.distance,
+          targetUid: t.uid,
+          damage: Math.round(s.atk * (crit ? s.critMultiplier : 1)),
+          crit,
+          pierceLeft: s.pierce,
+          hit: [],
+          maxPos: state.distance + s.range + 1,
+        };
+        state.projectiles.push(p);
+        ev.push({ type: 'throw', projectile: p });
+      }
+    }
+  }
+
+  // 5. 手裏剣が飛ぶ・当たる（通り過ぎた妖怪に当たる。貫通があれば次の妖怪へ）
+  for (const p of state.projectiles) {
+    const before = p.pos;
+    p.pos += s.projectileSpeed * dt;
+    const passed = state.enemies
+      .filter((e) => e.hp > 0 && !p.hit.includes(e.uid) && e.pos <= p.pos && e.pos >= before - contact)
+      .sort((a, b) => a.pos - b.pos);
+    for (const e of passed) {
+      if (p.pierceLeft < 0) break;
+      p.hit.push(e.uid);
+      damage(state, e, p.damage, p.crit, s, ev);
+      p.pierceLeft -= 1;
+    }
+  }
+  state.projectiles = state.projectiles.filter((p) => p.pierceLeft >= 0 && p.pos < p.maxPos);
+
+  // 6. 倒れた妖怪を片づける。ボスを倒したら次のボスの位置へ
+  const bossDead = state.enemies.some((e) => e.boss && e.hp <= 0);
+  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  if (bossDead) {
+    state.nextBossAt += data.enemies.bossEvery;
+    if (state.nextGateAt % data.enemies.bossEvery === 0) state.nextGateAt += data.gates.every;
   }
   return ev;
 }

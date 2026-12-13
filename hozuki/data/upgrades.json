@@ -1,9 +1,41 @@
 {
   "_comment": "道中の強化（小判で買う）。倒れるとすべて0に戻る",
   "upgrades": [
-    { "id": "atk",   "name": "刀を研ぐ",   "desc": "攻撃 +{v}",        "stat": "atk",    "perLevel": 4,    "baseCost": 6,  "costGrowth": 1.17 },
-    { "id": "hp",    "name": "鎧を繕う",   "desc": "体力 +{v}",        "stat": "hp",     "perLevel": 25,   "baseCost": 6,  "costGrowth": 1.17 },
-    { "id": "speed", "name": "太刀筋",     "desc": "攻撃の速さ +{v}%", "stat": "speed",  "perLevel": 4,    "baseCost": 10, "costGrowth": 1.22 },
-    { "id": "regen", "name": "握り飯",     "desc": "毎秒回復 +{v}",    "stat": "regen",  "perLevel": 1,    "baseCost": 12, "costGrowth": 1.2 }
+    {
+      "id": "atk",
+      "name": "手裏剣を研ぐ",
+      "desc": "攻撃 +{v}",
+      "stat": "atk",
+      "perLevel": 4,
+      "baseCost": 6,
+      "costGrowth": 1.17
+    },
+    {
+      "id": "hp",
+      "name": "鎧を繕う",
+      "desc": "体力 +{v}",
+      "stat": "hp",
+      "perLevel": 25,
+      "baseCost": 6,
+      "costGrowth": 1.17
+    },
+    {
+      "id": "speed",
+      "name": "連投",
+      "desc": "投げる速さ +{v}%",
+      "stat": "speed",
+      "perLevel": 5,
+      "baseCost": 10,
+      "costGrowth": 1.22
+    },
+    {
+      "id": "regen",
+      "name": "握り飯",
+      "desc": "毎秒回復 +{v}",
+      "stat": "regen",
+      "perLevel": 1,
+      "baseCost": 12,
+      "costGrowth": 1.2
+    }
   ]
 }
