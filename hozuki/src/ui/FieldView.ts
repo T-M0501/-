@@ -2,258 +2,378 @@ import Phaser from 'phaser';
 import L from '../../data/layout.json';
 import ART from '../../data/art.json';
 import { DATA } from '../data';
-import type { Enemy, RunEvent, RunState } from '../systems/run';
+import { formation, type Enemy, type GateSide, type RunEvent, type RunState } from '../systems/run';
 
 const W = L.gameWidth;
+const H = L.gameHeight;
+const PPM = L.pxPerMeter;
 const FONT = L.font;
 const INK = '#f3e6c8';
 const GOLD = '#e8b84a';
 const SHU = 0xc8443a;
-const F = L.field;
+const GOLD_NUM = 0xe8b84a;
 
-/** 妖怪1体の表示 */
-interface EnemySprite {
-  root: Phaser.GameObjects.Container;
-  image: Phaser.GameObjects.Image | null;
-  body: Phaser.GameObjects.Graphics | null;
-  hp: Phaser.GameObjects.Graphics;
-  /** 体力の棒を置く高さ（足もとから上へ） */
-  top: number;
-  flash: number;
+interface GateView {
+  bg: Phaser.GameObjects.Graphics;
+  left: Phaser.GameObjects.Text;
+  right: Phaser.GameObjects.Text;
 }
 
-/** 戦場（道・主人公・妖怪の群れ・手裏剣）の表示。ロジックは持たず、RunState を写すだけ */
+interface StatueView {
+  g: Phaser.GameObjects.Graphics;
+  image: Phaser.GameObjects.Image | null;
+}
+
+/**
+ * 戦場（上から見た道・侍の部隊・妖怪の群れ・門・仁王像・手裏剣）の表示。
+ * ロジックは持たず、RunState を写すだけ。絵が届いていないものは図形で仮に描く。
+ */
 export class FieldView {
-  private far: Phaser.GameObjects.Graphics;
-  private road: Phaser.GameObjects.TileSprite | null = null;
-  private near: Phaser.GameObjects.Graphics;
-  private hero: Phaser.GameObjects.Container;
-  private heroImage: Phaser.GameObjects.Image | null = null;
-  private heroThrow = 0;
-  private enemies = new Map<number, EnemySprite>();
-  private shots = new Map<number, Phaser.GameObjects.Graphics>();
-  private units: Phaser.GameObjects.Layer;
+  private ground: Phaser.GameObjects.Graphics;
+  private memberPool: Phaser.GameObjects.Image[] = [];
+  private enemyViews = new Map<number, Phaser.GameObjects.Image>();
+  private bossViews = new Map<number, { root: Phaser.GameObjects.Container; hp: Phaser.GameObjects.Text }>();
+  private bulletPool: Phaser.GameObjects.Image[] = [];
+  private gateViews = new Map<number, GateView>();
+  private statueViews = new Map<number, StatueView>();
+  private fx: Phaser.GameObjects.Graphics;
+  private tracers: { x0: number; y0: number; x1: number; y1: number; life: number }[] = [];
   private floats = 0;
 
   constructor(private scene: Phaser.Scene) {
-    this.drawSky();
-    this.far = scene.add.graphics();
-    this.drawRoad();
-    this.near = scene.add.graphics();
-    // 主人公・妖怪・手裏剣は、奥（上）から手前（下）の順に重ねる
-    this.units = scene.add.layer();
-    this.hero = this.makeHero();
-    this.units.add(this.hero);
+    this.makeTextures();
+    this.ground = scene.add.graphics().setDepth(0);
+    this.fx = scene.add.graphics().setDepth(900);
   }
 
-  /** 妖怪の上下の位置（奥ほど上・少し小さく） */
-  private laneY(lane: number): number {
-    return F.heroY + lane * F.laneSpreadPx;
+  // ---------- 座標 ----------
+
+  sx(x: number): number {
+    return W / 2 + x * PPM;
   }
 
-  private laneScale(lane: number): number {
-    return 1 + lane * F.laneScale;
+  sy(y: number, distance: number): number {
+    return L.squadScreenY - (y - distance) * PPM;
   }
 
-  private screenX(pos: number, distance: number): number {
-    return F.heroX + (pos - distance) * L.pxPerMeter;
+  /** 画面の x（px）を道の x（m）に直す */
+  toRoadX(px: number): number {
+    return (px - W / 2) / PPM;
   }
 
-  // ---------- 背景 ----------
+  // ---------- 仮の絵（図形）を一度だけ作る ----------
 
-  private drawSky(): void {
-    const g = this.scene.add.graphics();
-    // 夕暮れの空（藍 → 茜）
-    g.fillGradientStyle(0x1d1838, 0x1d1838, 0xc0603a, 0xc0603a, 1);
-    g.fillRect(0, L.fieldTop, W, F.roadTop - L.fieldTop + 40);
-    g.fillStyle(0xf6e7c1, 0.9);
-    g.fillCircle(W - 130, L.fieldTop + 110, 46);
-  }
-
-  private drawRoad(): void {
-    if (this.scene.textures.exists('bg_road')) {
-      const tex = this.scene.textures.get('bg_road').getSourceImage();
-      this.road = this.scene.add
-        .tileSprite(0, F.roadTop, W, tex.height, 'bg_road')
-        .setOrigin(0)
-        .setTileScale(F.roadScale);
-      return;
+  private makeTextures(): void {
+    const tex = this.scene.textures;
+    const g = this.scene.make.graphics({}, false);
+    if (!tex.exists('ph_member')) {
+      // 上から見た笠の侍
+      g.clear();
+      g.fillStyle(0x6a2a2a, 1);
+      g.fillEllipse(32, 40, 46, 26); // 肩
+      g.fillStyle(0xc8a860, 1);
+      g.fillCircle(32, 30, 20); // 笠
+      g.lineStyle(3, 0x3a2a10, 1);
+      g.strokeCircle(32, 30, 20);
+      g.lineBetween(32, 10, 32, 50);
+      g.lineBetween(12, 30, 52, 30);
+      g.generateTexture('ph_member', 64, 64);
     }
-    const g = this.scene.add.graphics();
-    g.fillStyle(0x6a5038, 1);
-    g.fillRect(0, F.roadTop, W, L.fieldBottom - F.roadTop);
-    g.fillStyle(0x2a1f1a, 1);
-    g.fillRect(0, F.roadTop + 110, W, L.fieldBottom - F.roadTop - 110);
-  }
-
-  /** 遠くの山と、道ばたの灯籠・門の鳥居。距離に合わせて流す */
-  private drawScroll(d: number): void {
-    const ppm = L.pxPerMeter;
-    const baseY = F.roadTop + 20;
-    this.far.clear();
-    this.far.fillStyle(0x2b2340, 1);
-    const off = (d * ppm * 0.15) % 360;
-    for (let x = -off - 360; x < W + 360; x += 360) {
-      this.far.fillTriangle(x, baseY, x + 180, baseY - 230, x + 360, baseY);
-      this.far.fillTriangle(x + 160, baseY, x + 290, baseY - 150, x + 420, baseY);
+    for (const k of DATA.enemies.kinds) {
+      const key = `ph_enemy_${k.id}`;
+      if (tex.exists(key)) continue;
+      g.clear();
+      g.fillStyle(Phaser.Display.Color.HexStringToColor(k.color).color, 1);
+      g.fillCircle(28, 32, 22);
+      g.lineStyle(3, 0x1a1010, 1);
+      g.strokeCircle(28, 32, 22);
+      g.fillStyle(0xf3e6c8, 1);
+      g.fillTriangle(14, 16, 22, 14, 14, 2);
+      g.fillTriangle(42, 16, 34, 14, 42, 2);
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(21, 30, 4);
+      g.fillCircle(35, 30, 4);
+      g.generateTexture(key, 56, 56);
     }
-    if (this.road) this.road.tilePositionX = (d * ppm) / F.roadScale;
-    this.near.clear();
-    const g = DATA.gates;
-    const start = Math.floor((d - F.heroX / ppm) / 5) * 5;
-    for (let m = start; m < d + (W - F.heroX) / ppm + 5; m += 5) {
-      const x = this.screenX(m, d);
-      const isGate = m >= g.firstAt && (m - g.firstAt) % g.every === 0 && m % DATA.enemies.bossEvery !== 0;
-      if (isGate) this.drawTorii(x, baseY);
-      else if (m % 10 === 0) this.drawLantern(x, baseY);
+    if (!tex.exists('ph_shuriken')) {
+      g.clear();
+      g.fillStyle(0xdfe6ee, 1);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        g.fillTriangle(12 + Math.cos(a) * 11, 12 + Math.sin(a) * 11, 12 + Math.cos(a + 0.7) * 3.5, 12 + Math.sin(a + 0.7) * 3.5, 12 + Math.cos(a - 0.7) * 3.5, 12 + Math.sin(a - 0.7) * 3.5);
+      }
+      g.fillStyle(0x333a44, 1);
+      g.fillCircle(12, 12, 2.5);
+      g.generateTexture('ph_shuriken', 24, 24);
     }
+    g.destroy();
   }
 
-  private drawTorii(x: number, y: number): void {
-    const g = this.near;
-    g.fillStyle(SHU, 1);
-    g.fillRect(x - 70, y - 200, 14, 200);
-    g.fillRect(x + 56, y - 200, 14, 200);
-    g.fillRect(x - 95, y - 215, 190, 16);
-    g.fillRect(x - 80, y - 175, 160, 10);
-    g.fillStyle(0x1a1010, 1);
-    g.fillRect(x - 100, y - 225, 200, 10);
+  private memberKey(): string {
+    return this.scene.textures.exists('member') ? 'member' : 'ph_member';
   }
 
-  private drawLantern(x: number, y: number): void {
-    const g = this.near;
-    g.fillStyle(0x5a5048, 1);
-    g.fillRect(x - 5, y - 60, 10, 60);
-    g.fillRect(x - 16, y - 70, 32, 8);
-    g.fillStyle(0xf0b860, 0.85);
-    g.fillRect(x - 11, y - 92, 22, 22);
-    g.fillStyle(0x5a5048, 1);
-    g.fillTriangle(x - 20, y - 92, x, y - 108, x + 20, y - 92);
+  private enemyKey(kind: string): string {
+    return this.scene.textures.exists(`enemy_${kind}`) ? `enemy_${kind}` : `ph_enemy_${kind}`;
   }
 
-  // ---------- 主人公 ----------
+  // ---------- 道 ----------
 
-  private makeHero(): Phaser.GameObjects.Container {
-    if (this.scene.textures.exists('hero_walk')) {
-      this.heroImage = this.scene.add.image(0, 0, 'hero_walk').setOrigin(0.5, 1);
-      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
-      return this.scene.add.container(F.heroX, F.heroY, [this.heroImage]);
+  private drawGround(d: number): void {
+    const g = this.ground;
+    const half = DATA.enemies.road.halfWidth;
+    const left = this.sx(-half);
+    const right = this.sx(half);
+    g.clear();
+    // 道の外（夜の森）
+    g.fillStyle(0x16201a, 1);
+    g.fillRect(0, 0, W, H);
+    // 石畳の参道
+    g.fillStyle(0x6b6258, 1);
+    g.fillRect(left, 0, right - left, H);
+    // 石の継ぎ目（1.5m ごと。進むと下へ流れる）
+    g.lineStyle(2, 0x4e463e, 1);
+    const step = 1.5;
+    const first = Math.floor((d - 5) / step) * step;
+    for (let y = first; y < d + 20; y += step) {
+      const py = this.sy(y, d);
+      g.lineBetween(left, py, right, py);
+      const offset = (Math.round(y / step) % 2) * 0.5;
+      for (let x = -half + offset * 1.5; x < half; x += 1.5) g.lineBetween(this.sx(x), py, this.sx(x), py - step * PPM);
     }
-    const g = this.scene.add.graphics();
-    g.fillStyle(0x2c3550, 1);
-    g.fillTriangle(-26, 0, 26, 0, 0, -60);
-    g.fillStyle(0x6a2a2a, 1);
-    g.fillRect(-18, -100, 36, 50);
-    g.fillStyle(0xe8d0b0, 1);
-    g.fillCircle(0, -114, 14);
-    g.fillStyle(0xb89a5a, 1);
-    g.fillTriangle(-34, -116, 34, -116, 0, -140);
-    return this.scene.add.container(F.heroX, F.heroY, [g]);
-  }
-
-  /** 歩いている間は小さく上下に揺らし、投げるときは攻撃の絵（あれば）にする */
-  private animateHero(run: RunState, now: number): void {
-    const blocked = run.enemies.some((e) => e.pos - run.distance <= DATA.enemies.contactRange);
-    const walking = !blocked && !run.gate && !run.dead;
-    const bob = walking ? Math.abs(Math.sin((now / ART.hero.bobMs) * Math.PI)) * ART.hero.bobPx : 0;
-    this.hero.setY(F.heroY - bob);
-    this.hero.setX(F.heroX + this.heroThrow * 6);
-    if (!this.heroImage) return;
-    const key = this.heroThrow > 0.3 && this.scene.textures.exists('hero_attack') ? 'hero_attack' : 'hero_walk';
-    if (this.heroImage.texture.key !== key) {
-      this.heroImage.setTexture(key);
-      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
+    // 道の縁
+    g.fillStyle(0x3a332c, 1);
+    g.fillRect(left - 10, 0, 10, H);
+    g.fillRect(right, 0, 10, H);
+    // 灯籠（6m ごと、道の両側）
+    const lanternFirst = Math.floor((d - 5) / 6) * 6;
+    for (let y = lanternFirst; y < d + 20; y += 6) {
+      const py = this.sy(y, d);
+      for (const x of [left - 44, right + 44]) {
+        g.fillStyle(0x5a5048, 1);
+        g.fillRect(x - 16, py - 16, 32, 32);
+        g.fillStyle(0xf0b860, 0.9);
+        g.fillCircle(x, py, 10);
+      }
     }
   }
 
-  // ---------- 妖怪 ----------
+  // ---------- 門 ----------
 
-  private addEnemy(e: Enemy): void {
-    const key = `enemy_${e.id}`;
-    const h = e.boss ? ART.bossHeight : ART.enemyHeight;
-    const root = this.scene.add.container(0, 0);
-    let image: Phaser.GameObjects.Image | null = null;
-    let body: Phaser.GameObjects.Graphics | null = null;
-    let top = h;
-    if (this.scene.textures.exists(key)) {
-      image = this.scene.add.image(0, 0, key).setOrigin(0.5, 1);
-      image.setScale(h / image.height);
-      root.add(image);
-    } else {
-      // 絵が無い妖怪は、色の付いた丸と字で仮に描く
-      const s = (e.boss ? 1.6 : 1) * F.placeholderScale;
-      body = this.scene.add.graphics();
-      body.fillStyle(Phaser.Display.Color.HexStringToColor(e.color).color, 1);
-      body.fillEllipse(0, -60 * s, 90 * s, 120 * s);
-      body.fillStyle(0xf3e6c8, 1);
-      body.fillTriangle(-24 * s, -112 * s, -12 * s, -112 * s, -20 * s, -140 * s);
-      body.fillTriangle(12 * s, -112 * s, 24 * s, -112 * s, 20 * s, -140 * s);
-      const glyph = this.scene.add
-        .text(0, -60 * s, e.glyph, { fontFamily: FONT, fontSize: `${Math.round(48 * s)}px`, color: '#1a1010', fontStyle: 'bold' })
-        .setOrigin(0.5);
-      root.add([body, glyph]);
-      top = 140 * s;
-    }
-    if (e.boss) {
-      root.add(this.scene.add.text(0, -top - 44, e.name, { fontFamily: FONT, fontSize: '28px', color: INK, stroke: '#000', strokeThickness: 4 }).setOrigin(0.5));
-    }
-    const hp = this.scene.add.graphics();
-    root.add(hp);
-    root.setScale(this.laneScale(e.lane));
-    this.units.add(root);
-    this.enemies.set(e.uid, { root, image, body, hp, top, flash: 0 });
+  private gateColor(s: GateSide): number {
+    return s.op === 'mul' || s.value > 0 ? 0x3a78c8 : 0xc83a3a;
   }
 
-  private removeEnemy(uid: number, killed: boolean): void {
-    const s = this.enemies.get(uid);
-    if (!s) return;
-    this.enemies.delete(uid);
-    if (!killed) {
-      s.root.destroy();
-      return;
-    }
-    this.scene.tweens.add({ targets: s.root, alpha: 0, y: s.root.y - 20, duration: 250, onComplete: () => s.root.destroy() });
+  private gateLabel(s: GateSide): string {
+    if (s.op === 'mul') return `×${s.value}`;
+    return s.value > 0 ? `+${s.value}` : `${s.value}`;
   }
 
-  private drawEnemyHp(s: EnemySprite, e: Enemy): void {
-    const bw = e.boss ? 180 : 70;
-    const y = -s.top - 14;
-    s.hp.clear();
-    if (!e.boss && e.hp >= e.maxHp) return; // 無傷の雑魚は棒を出さない（画面をすっきりさせる）
-    s.hp.fillStyle(0x000000, 0.6);
-    s.hp.fillRect(-bw / 2, y, bw, e.boss ? 12 : 7);
-    s.hp.fillStyle(SHU, 1);
-    s.hp.fillRect(-bw / 2, y, (bw * Math.max(0, e.hp)) / e.maxHp, e.boss ? 12 : 7);
+  private drawGates(run: RunState): void {
+    const half = DATA.enemies.road.halfWidth;
+    const live = new Set<number>();
+    for (const gate of run.gates) {
+      if (gate.passed) continue;
+      live.add(gate.uid);
+      let v = this.gateViews.get(gate.uid);
+      if (!v) {
+        const style = { fontFamily: FONT, fontSize: '52px', color: '#ffffff', fontStyle: 'bold', stroke: '#000', strokeThickness: 6 };
+        v = {
+          bg: this.scene.add.graphics().setDepth(300),
+          left: this.scene.add.text(0, 0, '', style).setOrigin(0.5).setDepth(301),
+          right: this.scene.add.text(0, 0, '', style).setOrigin(0.5).setDepth(301),
+        };
+        this.gateViews.set(gate.uid, v);
+      }
+      const py = this.sy(gate.y, run.distance);
+      const h = DATA.gates.height * PPM;
+      v.bg.clear();
+      for (const [side, x0, x1] of [[gate.left, -half, 0], [gate.right, 0, half]] as const) {
+        v.bg.fillStyle(this.gateColor(side), 0.55);
+        v.bg.fillRect(this.sx(x0) + 4, py - h, this.sx(x1) - this.sx(x0) - 8, h * 1.6);
+        v.bg.lineStyle(4, this.gateColor(side), 1);
+        v.bg.strokeRect(this.sx(x0) + 4, py - h, this.sx(x1) - this.sx(x0) - 8, h * 1.6);
+      }
+      // 門の柱（鳥居の朱）
+      v.bg.fillStyle(SHU, 1);
+      for (const x of [-half, 0, half]) v.bg.fillRect(this.sx(x) - 7, py - h - 14, 14, h * 1.6 + 14);
+      v.bg.fillRect(this.sx(-half) - 16, py - h - 22, this.sx(half) - this.sx(-half) + 32, 12);
+      v.left.setText(this.gateLabel(gate.left)).setPosition(this.sx(-half / 2), py - h * 0.2);
+      v.right.setText(this.gateLabel(gate.right)).setPosition(this.sx(half / 2), py - h * 0.2);
+    }
+    for (const [uid, v] of this.gateViews) {
+      if (live.has(uid)) continue;
+      v.bg.destroy();
+      v.left.destroy();
+      v.right.destroy();
+      this.gateViews.delete(uid);
+    }
   }
 
-  // ---------- 手裏剣 ----------
+  // ---------- 仁王像 ----------
 
-  private addShot(uid: number, crit: boolean): void {
-    const g = this.scene.add.graphics();
-    const r = crit ? 16 : 12;
-    g.fillStyle(crit ? 0xffe080 : 0xdfe6ee, 1);
-    // 四方手裏剣
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      g.fillTriangle(Math.cos(a) * r, Math.sin(a) * r, Math.cos(a + 0.6) * r * 0.3, Math.sin(a + 0.6) * r * 0.3, Math.cos(a - 0.6) * r * 0.3, Math.sin(a - 0.6) * r * 0.3);
+  private drawStatues(run: RunState): void {
+    const live = new Set<number>();
+    const st = DATA.statues;
+    for (const s of run.statues) {
+      live.add(s.uid);
+      let v = this.statueViews.get(s.uid);
+      if (!v) {
+        const key = s.awake ? 'statueAwake' : 'statue';
+        const image = this.scene.textures.exists(key) ? this.scene.add.image(0, 0, key).setOrigin(0.5, 0.85).setDepth(400) : null;
+        if (image) image.setScale(ART.statueHeight / image.height);
+        v = { g: this.scene.add.graphics().setDepth(401), image };
+        this.statueViews.set(s.uid, v);
+      }
+      const x = this.sx(s.side * st.x);
+      const y = this.sy(s.y, run.distance);
+      const w = st.width * PPM;
+      v.g.clear();
+      if (v.image) {
+        v.image.setPosition(x, y);
+        const key = s.awake && this.scene.textures.exists('statueAwake') ? 'statueAwake' : 'statue';
+        if (v.image.texture.key !== key) v.image.setTexture(key);
+      } else {
+        // 台座と、上から見た仁王（石は灰色、目覚めると金色）
+        v.g.fillStyle(0x3a3a40, 1);
+        v.g.fillRect(x - w / 2, y - w / 2, w, w);
+        v.g.fillStyle(s.awake ? 0xe0b040 : 0x9a9a98, 1);
+        v.g.fillCircle(x, y, w * 0.36);
+        v.g.fillEllipse(x, y + w * 0.05, w * 0.95, w * 0.42);
+        v.g.lineStyle(3, 0x1a1a1a, 1);
+        v.g.strokeCircle(x, y, w * 0.36);
+      }
+      if (!s.awake) {
+        // 目覚めるまでの目盛り
+        const k = s.hits / st.hitsToWake;
+        v.g.fillStyle(0x000000, 0.6);
+        v.g.fillRect(x - w / 2, y + w / 2 + 6, w, 10);
+        v.g.fillStyle(GOLD_NUM, 1);
+        v.g.fillRect(x - w / 2, y + w / 2 + 6, w * k, 10);
+      }
     }
-    g.fillStyle(0x333a44, 1);
-    g.fillCircle(0, 0, r * 0.22);
-    this.units.add(g);
-    this.shots.set(uid, g);
+    for (const [uid, v] of this.statueViews) {
+      if (live.has(uid)) continue;
+      v.g.destroy();
+      v.image?.destroy();
+      this.statueViews.delete(uid);
+    }
+  }
+
+  // ---------- 部隊・妖怪・手裏剣 ----------
+
+  private drawMembers(run: RunState): void {
+    const f = formation(DATA, run.count);
+    const key = this.memberKey();
+    while (this.memberPool.length < f.length) {
+      const img = this.scene.add.image(0, 0, key).setDepth(600);
+      img.setScale(ART.memberHeight / img.height);
+      this.memberPool.push(img);
+    }
+    this.memberPool.forEach((img, i) => {
+      const o = f[i];
+      img.setVisible(!!o);
+      if (!o) return;
+      const bob = Math.sin(this.scene.time.now / 90 + i) * 2;
+      img.setPosition(this.sx(run.squadX + o.dx), this.sy(run.distance + o.dy, run.distance) + bob);
+    });
+  }
+
+  private drawEnemies(run: RunState): void {
+    const live = new Set<number>();
+    for (const e of run.enemies) {
+      live.add(e.uid);
+      const x = this.sx(e.x);
+      const y = this.sy(e.y, run.distance);
+      if (e.boss) {
+        this.drawBoss(e, x, y);
+        continue;
+      }
+      let img = this.enemyViews.get(e.uid);
+      if (!img) {
+        img = this.scene.add.image(0, 0, this.enemyKey(e.kind)).setDepth(500);
+        img.setScale(ART.enemyHeight / img.height);
+        this.enemyViews.set(e.uid, img);
+      }
+      img.setPosition(x, y);
+    }
+    for (const [uid, img] of this.enemyViews) {
+      if (live.has(uid)) continue;
+      img.destroy();
+      this.enemyViews.delete(uid);
+    }
+    for (const [uid, v] of this.bossViews) {
+      if (live.has(uid)) continue;
+      v.root.destroy();
+      this.bossViews.delete(uid);
+    }
+  }
+
+  private drawBoss(e: Enemy, x: number, y: number): void {
+    let v = this.bossViews.get(e.uid);
+    if (!v) {
+      const root = this.scene.add.container(0, 0).setDepth(550);
+      const key = `enemy_${e.kind}`;
+      if (this.scene.textures.exists(key)) {
+        const img = this.scene.add.image(0, 0, key);
+        img.setScale(ART.bossHeight / img.height);
+        root.add(img);
+      } else {
+        const r = DATA.enemies.bossRadius * PPM;
+        const g = this.scene.add.graphics();
+        g.fillStyle(Phaser.Display.Color.HexStringToColor(e.color).color, 1);
+        g.fillCircle(0, 0, r);
+        g.lineStyle(5, 0x1a1010, 1);
+        g.strokeCircle(0, 0, r);
+        g.fillStyle(0xf3e6c8, 1);
+        g.fillTriangle(-r * 0.6, -r * 0.6, -r * 0.3, -r * 0.75, -r * 0.7, -r * 1.2);
+        g.fillTriangle(r * 0.6, -r * 0.6, r * 0.3, -r * 0.75, r * 0.7, -r * 1.2);
+        const glyph = this.scene.add.text(0, 0, e.glyph, { fontFamily: FONT, fontSize: `${Math.round(r)}px`, color: '#1a1010', fontStyle: 'bold' }).setOrigin(0.5);
+        root.add([g, glyph]);
+      }
+      const name = this.scene.add.text(0, -DATA.enemies.bossRadius * PPM - 70, e.name, { fontFamily: FONT, fontSize: '30px', color: INK, stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
+      const hp = this.scene.add.text(0, -DATA.enemies.bossRadius * PPM - 30, '', { fontFamily: FONT, fontSize: '40px', color: '#ffffff', fontStyle: 'bold', backgroundColor: '#b8382f', padding: { x: 10, y: 2 } }).setOrigin(0.5);
+      root.add([name, hp]);
+      v = { root, hp };
+      this.bossViews.set(e.uid, v);
+    }
+    v.root.setPosition(x, y);
+    v.hp.setText(String(Math.ceil(Math.max(0, e.hp))));
+  }
+
+  private drawBullets(run: RunState): void {
+    while (this.bulletPool.length < run.bullets.length) {
+      this.bulletPool.push(this.scene.add.image(0, 0, 'ph_shuriken').setDepth(700));
+    }
+    const rot = this.scene.time.now / 30;
+    this.bulletPool.forEach((img, i) => {
+      const b = run.bullets[i];
+      img.setVisible(!!b);
+      if (b) img.setPosition(this.sx(b.x), this.sy(b.y, run.distance)).setRotation(rot);
+    });
+  }
+
+  private drawFx(dtMs: number): void {
+    this.fx.clear();
+    for (const t of this.tracers) {
+      t.life -= dtMs;
+      this.fx.lineStyle(4, 0xffe080, Math.max(0, t.life / 120));
+      this.fx.lineBetween(t.x0, t.y0, t.x1, t.y1);
+    }
+    this.tracers = this.tracers.filter((t) => t.life > 0);
   }
 
   // ---------- 文字 ----------
 
   floatText(x: number, y: number, s: string, color: string, size: number, force = false): void {
-    if (!force && this.floats >= F.maxFloatTexts) return;
+    if (!force && this.floats >= L.maxFloatTexts) return;
     this.floats++;
-    const t = this.scene.add.text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#000', strokeThickness: 4 }).setOrigin(0.5);
+    const t = this.scene.add.text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5).setDepth(1000);
     this.scene.tweens.add({
       targets: t,
-      y: y - 50,
+      y: y - 60,
       alpha: 0,
-      duration: 800,
+      duration: 900,
       onComplete: () => {
         t.destroy();
         this.floats--;
@@ -263,35 +383,35 @@ export class FieldView {
 
   // ---------- 毎フレーム ----------
 
-  /** ロジックで起きたことを、表示に反映する */
   handle(events: RunEvent[], run: RunState): void {
     for (const e of events) {
       switch (e.type) {
-        case 'spawn':
-          this.addEnemy(e.enemy);
-          if (e.enemy.boss) this.floatText(W / 2, L.fieldTop + 120, `大妖「${e.enemy.name}」`, '#ff8a7a', 48, true);
-          break;
-        case 'throw':
-          this.heroThrow = 1;
-          this.addShot(e.projectile.uid, e.projectile.crit);
-          break;
-        case 'hit': {
-          const s = this.enemies.get(e.enemy.uid);
-          if (s) s.flash = 1;
-          const x = this.screenX(e.enemy.pos, run.distance);
-          const y = this.laneY(e.enemy.lane) - (s?.top ?? 100) - 20;
-          if (e.crit) this.floatText(x, y, `会心 ${e.damage}`, GOLD, 34);
-          else this.floatText(x, y, `${e.damage}`, INK, 24);
+        case 'gatePassed': {
+          const diff = e.after - e.before;
+          const color = diff >= 0 ? '#9fd8ff' : '#ff8a7a';
+          this.floatText(this.sx(run.squadX), L.squadScreenY - 90, `${diff >= 0 ? '+' : ''}${diff}人`, color, 44, true);
           break;
         }
-        case 'kill':
-          this.removeEnemy(e.enemy.uid, true);
-          this.floatText(this.screenX(e.enemy.pos, run.distance), this.laneY(e.enemy.lane) - 60, `+${e.coin}`, GOLD, 26);
-          if (e.enemy.boss) this.floatText(W / 2, L.fieldTop + 120, `${e.enemy.name} 討伐！`, GOLD, 48, true);
+        case 'memberLost':
+          this.floatText(this.sx(e.x), this.sy(e.y, run.distance) - 20, '×', '#ff6a5a', 30);
           break;
-        case 'enemyHit':
-          this.floatText(F.heroX, F.heroY - ART.hero.height - 10, `-${e.damage}`, '#ff6a5a', 26);
-          this.scene.cameras.main.shake(60, 0.003);
+        case 'statueWake':
+          this.floatText(this.sx(e.statue.side * DATA.statues.x), this.sy(e.statue.y, run.distance) - 60, '仁王 覚醒！', GOLD, 36, true);
+          break;
+        case 'statueShot':
+          this.tracers.push({
+            x0: this.sx(e.statue.side * DATA.statues.x),
+            y0: this.sy(e.statue.y, run.distance),
+            x1: this.sx(e.target.x),
+            y1: this.sy(e.target.y, run.distance),
+            life: 120,
+          });
+          break;
+        case 'bossAppear':
+          this.floatText(W / 2, H * 0.3, `大妖「${e.enemy.name}」`, '#ff8a7a', 56, true);
+          break;
+        case 'bossKill':
+          this.floatText(W / 2, H * 0.3, `${e.enemy.name} 討伐！`, GOLD, 56, true);
           break;
         default:
           break;
@@ -299,57 +419,34 @@ export class FieldView {
     }
   }
 
-  /** いまの RunState を写す */
-  draw(run: RunState, dtMs: number, now: number): void {
-    const d = run.distance;
-    this.heroThrow = Math.max(0, this.heroThrow - dtMs / 140);
-    this.drawScroll(d);
-    this.animateHero(run, now);
-
-    const byUid = new Map(run.enemies.map((e) => [e.uid, e]));
-    for (const [uid] of this.enemies) if (!byUid.has(uid)) this.removeEnemy(uid, false);
-    for (const e of run.enemies) {
-      if (!this.enemies.has(e.uid)) this.addEnemy(e);
-      const s = this.enemies.get(e.uid)!;
-      s.flash = Math.max(0, s.flash - dtMs / 120);
-      s.root.setPosition(this.screenX(e.pos, d) + s.flash * 6, this.laneY(e.lane));
-      s.root.setDepth(s.root.y);
-      if (s.image) {
-        if (s.flash > 0.5) s.image.setTintFill(0xffffff);
-        else s.image.clearTint();
-      } else if (s.body) {
-        s.body.setAlpha(s.flash > 0.5 ? 0.5 : 1);
-      }
-      this.drawEnemyHp(s, e);
-    }
-
-    const live = new Set(run.projectiles.map((p) => p.uid));
-    for (const [uid, g] of this.shots) {
-      if (!live.has(uid)) {
-        g.destroy();
-        this.shots.delete(uid);
-      }
-    }
-    for (const p of run.projectiles) {
-      if (!this.shots.has(p.uid)) this.addShot(p.uid, p.crit);
-      const g = this.shots.get(p.uid)!;
-      // 手の高さから、狙った妖怪の胸の高さへ向かって飛ぶ
-      const t = byUid.get(p.targetUid);
-      const fromY = F.heroY - ART.hero.height * 0.55;
-      const toY = t ? this.laneY(t.lane) - (this.enemies.get(t.uid)?.top ?? 100) * 0.5 : fromY;
-      const span = t ? Math.max(0.1, t.pos - p.from) : 1;
-      const k = Math.min(1, (p.pos - p.from) / span);
-      g.setPosition(this.screenX(p.pos, d), fromY + (toY - fromY) * k);
-      g.setRotation(now / 40);
-      g.setDepth(10000);
-    }
-    this.hero.setDepth(F.heroY);
+  draw(run: RunState, dtMs: number): void {
+    this.drawGround(run.distance);
+    this.drawGates(run);
+    this.drawStatues(run);
+    this.drawEnemies(run);
+    this.drawMembers(run);
+    this.drawBullets(run);
+    this.drawFx(dtMs);
   }
 
-  /** 新しい旅のときに、残っている妖怪と手裏剣を消す */
+  /** 新しい旅のときに、残っている表示を消す */
   reset(): void {
-    for (const [uid] of this.enemies) this.removeEnemy(uid, false);
-    for (const g of this.shots.values()) g.destroy();
-    this.shots.clear();
+    for (const img of this.enemyViews.values()) img.destroy();
+    this.enemyViews.clear();
+    for (const v of this.bossViews.values()) v.root.destroy();
+    this.bossViews.clear();
+    for (const v of this.gateViews.values()) {
+      v.bg.destroy();
+      v.left.destroy();
+      v.right.destroy();
+    }
+    this.gateViews.clear();
+    for (const v of this.statueViews.values()) {
+      v.g.destroy();
+      v.image?.destroy();
+    }
+    this.statueViews.clear();
+    this.tracers = [];
   }
 }
+

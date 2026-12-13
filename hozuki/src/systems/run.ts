@@ -1,367 +1,446 @@
 import { weightedPick, type Rng } from './rng';
-import { levelCost } from './cost';
-import { heroStats, type HeroStats } from './stats';
-import type { Buffs, GameData, GateOption, Levels } from './types';
+import { squadStats, type SquadStats } from './stats';
+import type { GameData, Levels } from './types';
 
 /**
- * 道中のしくみ（横から見た1本の道）
- * - 主人公は右へ歩く。妖怪の群れは右から迫ってくる
- * - 主人公は射程内のいちばん近い妖怪へ手裏剣を投げる（本数・貫通は門で増える）
- * - 妖怪が主人公に触れると、その場で殴ってくる。触れている間は主人公も進めない
- * 位置はすべて道の上の距離（m）で持つ。描画の上下の位置（lane）は見た目だけに使う
+ * 道中のしくみ（上から見た1本の道。奥＝y が大きい方）
+ * - 侍の部隊は自動で奥へ進む。プレイヤーは左右に動かすだけ
+ * - 部隊の侍は全員、まっすぐ奥へ手裏剣を投げ続ける
+ * - 妖怪の群れが奥から押し寄せる。侍に触れると、その侍と相打ちで消える
+ * - 道の左右に並ぶ門をくぐると、部隊の人数が増減する（門を撃つと数が良くなる）
+ * - 道の端の仁王像に手裏剣を当てて目覚めさせると、妖怪を撃ってくれる
+ * - 100mごとに大妖（ボス）。倒すまで先へ進めない
+ * - 部隊が0人になったら倒れる → 0m からやり直し
+ * 位置の単位はすべて m。x は道の中心が 0。
  */
 
 export interface Enemy {
   uid: number;
-  id: string;
+  kind: string;
   name: string;
   glyph: string;
   color: string;
   boss: boolean;
-  /** 道の上の位置（m） */
-  pos: number;
-  /** 見た目の上下の位置（-1〜1）。ロジックには使わない */
-  lane: number;
+  x: number;
+  y: number;
+  radius: number;
   speed: number;
   hp: number;
   maxHp: number;
-  atk: number;
-  interval: number;
-  coin: number;
-  /** 次の攻撃までの秒 */
-  cooldown: number;
+  /** ボスが次に侍を倒すまでの秒 */
+  bite: number;
 }
 
-export interface Projectile {
+export interface Bullet {
   uid: number;
-  /** 道の上の位置（m） */
-  pos: number;
-  /** 投げた位置（描画用） */
-  from: number;
-  /** 狙った妖怪（描画で上下の位置を合わせるため） */
-  targetUid: number;
+  x: number;
+  y: number;
+  maxY: number;
   damage: number;
-  crit: boolean;
-  /** あと何体貫けるか */
-  pierceLeft: number;
-  hit: number[];
-  /** ここまで飛んだら消える（m） */
-  maxPos: number;
+}
+
+export type GateOp = 'add' | 'mul';
+
+export interface GateSide {
+  op: GateOp;
+  value: number;
+  hits: number;
+}
+
+/** 道の左右に並ぶ門の組。left は x<0、right は x>=0 */
+export interface GatePair {
+  uid: number;
+  y: number;
+  left: GateSide;
+  right: GateSide;
+  passed: boolean;
+}
+
+export interface Statue {
+  uid: number;
+  y: number;
+  side: -1 | 1;
+  hits: number;
+  awake: boolean;
+  cooldown: number;
 }
 
 export interface RunState {
   distance: number;
-  hp: number;
-  coins: number;
-  runLv: Levels;
+  squadX: number;
+  /** 指（キー）で動かしたい位置。部隊はここへ向かって動く */
+  targetX: number;
+  count: number;
   enemies: Enemy[];
-  projectiles: Projectile[];
+  bullets: Bullet[];
+  gates: GatePair[];
+  statues: Statue[];
   nextUid: number;
+  cooldown: number;
   spawnTimer: number;
-  heroCooldown: number;
+  nextGateAt: number;
+  nextStatueAt: number;
   nextBossAt: number;
-  /** いま出ているボス（倒すまで nextBossAt から先へ進めない） */
   bossUid: number | null;
   kills: number;
   bossKills: number;
   dead: boolean;
-  /** 鳥居の門の前で選んでいる途中なら、その選択肢 */
-  gate: { at: number; options: GateOption[]; waited: number } | null;
-  nextGateAt: number;
-  /** 選んだ門の効果の合計 */
-  buffs: Buffs;
 }
 
 export type RunEvent =
-  | { type: 'spawn'; enemy: Enemy }
-  | { type: 'throw'; projectile: Projectile }
-  | { type: 'hit'; enemy: Enemy; damage: number; crit: boolean }
-  | { type: 'enemyHit'; enemy: Enemy; damage: number }
-  | { type: 'kill'; enemy: Enemy; coin: number }
-  | { type: 'gate'; options: GateOption[] }
-  | { type: 'gateChosen'; option: GateOption; auto: boolean }
+  | { type: 'kill'; enemy: Enemy }
+  | { type: 'memberLost'; x: number; y: number }
+  | { type: 'gatePassed'; side: GateSide; before: number; after: number }
+  | { type: 'statueWake'; statue: Statue }
+  | { type: 'statueShot'; statue: Statue; target: Enemy }
+  | { type: 'bossAppear'; enemy: Enemy }
+  | { type: 'bossKill'; enemy: Enemy }
   | { type: 'dead' };
 
 export function newRun(data: GameData, potLv: Levels): RunState {
-  const s = heroStats(data, {}, potLv);
   return {
     distance: 0,
-    hp: s.maxHp,
-    coins: 0,
-    runLv: {},
+    squadX: 0,
+    targetX: 0,
+    count: squadStats(data, potLv).startCount,
     enemies: [],
-    projectiles: [],
+    bullets: [],
+    gates: [],
+    statues: [],
     nextUid: 1,
+    cooldown: 0,
     spawnTimer: data.enemies.spawn.firstDelay,
-    heroCooldown: 0,
+    nextGateAt: data.gates.firstAt,
+    nextStatueAt: data.statues.firstAt,
     nextBossAt: data.enemies.bossEvery,
     bossUid: null,
     kills: 0,
     bossKills: 0,
     dead: false,
-    gate: null,
-    nextGateAt: data.gates.firstAt,
-    buffs: {},
   };
 }
 
-/** 距離 at の敵の強さの倍率 */
-export function growth(rate: number, at: number): number {
-  return Math.pow(1 + rate, at / 10);
-}
+// ---------- 部隊の並び ----------
 
-/** 妖怪を1体作る。強さは「いまの距離」で決まる */
-export function makeEnemy(data: GameData, rng: Rng, distance: number, pos: number, boss: boolean, uid = 0): Enemy {
-  const e = data.enemies;
-  let def: (typeof e.enemies)[number] | (typeof e.bosses)[number];
-  if (boss) {
-    const idx = Math.max(0, Math.round(distance / e.bossEvery) - 1) % e.bosses.length;
-    def = e.bosses[idx];
-  } else {
-    const pool = e.enemies.filter((d) => d.minDistance <= distance);
-    const id = weightedPick(rng, Object.fromEntries(pool.map((d) => [d.id, d.weight])));
-    def = pool.find((d) => d.id === id)!;
-  }
-  const hp = Math.round(e.base.hp * def.hpMul * growth(e.growthPer10m.hp, distance));
-  return {
-    uid,
-    id: def.id,
-    name: def.name,
-    glyph: def.glyph,
-    color: def.color,
-    boss,
-    pos,
-    lane: boss ? 0 : rng.range(-1, 1),
-    speed: def.speed,
-    hp,
-    maxHp: hp,
-    atk: Math.max(1, Math.round(e.base.atk * def.atkMul * growth(e.growthPer10m.atk, distance))),
-    interval: def.interval,
-    coin: Math.max(1, Math.round(e.base.coin * def.coinMul * growth(e.growthPer10m.coin, distance))),
-    cooldown: def.interval * 0.5,
-  };
-}
-
-/** いまの距離での、群れが出る間隔（秒）と1回の数の上限 */
-export function spawnRate(data: GameData, distance: number): { interval: number; groupMax: number } {
-  const sp = data.enemies.spawn;
-  const k = distance / 100;
-  return {
-    interval: Math.max(sp.intervalMin, sp.interval / (1 + sp.intervalShrinkPer100m * k)),
-    groupMax: sp.groupMax + Math.floor(sp.groupGrowPer100m * k),
-  };
-}
-
-/** 門の選択肢を重みつきで、重ならないように選ぶ */
-export function rollGateOptions(data: GameData, rng: Rng): GateOption[] {
-  const pool = [...data.gates.options];
-  const out: GateOption[] = [];
-  while (out.length < data.gates.choices && pool.length > 0) {
-    const id = weightedPick(rng, Object.fromEntries(pool.map((o) => [o.id, o.weight])));
-    const i = pool.findIndex((o) => o.id === id);
-    out.push(pool[i]);
-    pool.splice(i, 1);
+/** 部隊の侍の位置（部隊の中心からのずれ）。前の列から順に、1列 rowWidth 人まで */
+export function formation(data: GameData, count: number): { dx: number; dy: number }[] {
+  const q = data.squad;
+  const out: { dx: number; dy: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / q.rowWidth);
+    const inRow = Math.min(q.rowWidth, count - row * q.rowWidth);
+    const col = i % q.rowWidth;
+    out.push({ dx: (col - (inRow - 1) / 2) * q.spacing, dy: -row * q.spacing });
   }
   return out;
 }
 
-/** 門を1つ選ぶ。回復の門はその場で回復、ほかはその旅のあいだ効果が続く */
-export function chooseGate(data: GameData, state: RunState, potLv: Levels, index: number): GateOption | null {
-  const g = state.gate;
-  if (!g || state.dead) return null;
-  const opt = g.options[index];
-  if (!opt) return null;
-  const before = heroStats(data, state.runLv, potLv, state.buffs);
-  if (opt.stat === 'healPct') {
-    state.hp = Math.min(before.maxHp, state.hp + (before.maxHp * opt.value) / 100);
-  } else {
-    state.buffs = { ...state.buffs, [opt.stat]: (state.buffs[opt.stat] ?? 0) + opt.value };
-    const after = heroStats(data, state.runLv, potLv, state.buffs);
-    state.hp += Math.max(0, after.maxHp - before.maxHp);
-  }
-  state.gate = null;
-  state.nextGateAt += data.gates.every;
-  // ボスの位置と重なる門は飛ばす
-  if (state.nextGateAt % data.enemies.bossEvery === 0) state.nextGateAt += data.gates.every;
-  return opt;
+/** 部隊が道からはみ出さない、中心の x の範囲 */
+export function squadLimit(data: GameData, count: number): number {
+  const q = data.squad;
+  const half = ((Math.min(Math.max(count, 1), q.rowWidth) - 1) / 2) * q.spacing + q.radius;
+  return Math.max(0, data.enemies.road.halfWidth - half);
 }
 
-function spawnGroup(data: GameData, state: RunState, rng: Rng, ev: RunEvent[]): void {
+export function members(data: GameData, state: RunState): { x: number; y: number }[] {
+  return formation(data, state.count).map((o) => ({ x: state.squadX + o.dx, y: state.distance + o.dy }));
+}
+
+// ---------- 門 ----------
+
+export function applyGate(count: number, side: GateSide): number {
+  return side.op === 'mul' ? count * side.value : count + side.value;
+}
+
+function isGood(s: GateSide): boolean {
+  return s.op === 'mul' || s.value > 0;
+}
+
+export function rollGateSide(data: GameData, rng: Rng): GateSide {
+  const kinds = data.gates.kinds;
+  const idx = Number(weightedPick(rng, Object.fromEntries(kinds.map((k, i) => [String(i), k.weight]))));
+  const k = kinds[idx];
+  return { op: k.op as GateOp, value: rng.int(k.min, k.max), hits: 0 };
+}
+
+/** 門の組を作る。少なくとも片方は良い門にする */
+export function rollGatePair(data: GameData, rng: Rng, y: number, uid: number): GatePair {
+  let left = rollGateSide(data, rng);
+  let right = rollGateSide(data, rng);
+  if (!isGood(left) && !isGood(right)) {
+    const good: GateSide = { op: 'add', value: rng.int(1, 3), hits: 0 };
+    if (rng.chance(0.5)) left = good;
+    else right = good;
+  }
+  return { uid, y, left, right, passed: false };
+}
+
+/** 門に手裏剣が当たった。hitsPerStep 発ごとに数が1つ良くなる（×の門は4倍当てる） */
+export function hitGate(data: GameData, side: GateSide): void {
+  side.hits += 1;
+  const per = side.op === 'mul' ? data.gates.hitsPerStep * 4 : data.gates.hitsPerStep;
+  if (side.hits % per !== 0) return;
+  const cap = side.op === 'mul' ? data.gates.maxValue.mul : data.gates.maxValue.add;
+  side.value = Math.min(cap, side.value + 1);
+  if (side.op === 'add' && side.value === 0) side.value = 1; // 「+0」は飛ばす
+}
+
+// ---------- 妖怪 ----------
+
+function enemyHp(data: GameData, hpMul: number, distance: number): number {
+  return data.enemies.base.hp * hpMul * (1 + (data.enemies.hpGrowthPer100m * distance) / 100);
+}
+
+/** いまの距離での、群れが出る間隔（秒）と1つの群れの数の上限 */
+export function spawnRate(data: GameData, distance: number): { interval: number; clusterMax: number } {
   const sp = data.enemies.spawn;
-  const { groupMax } = spawnRate(data, state.distance);
-  const n = rng.int(sp.groupMin, groupMax);
+  const k = distance / 100;
+  return {
+    interval: Math.max(sp.intervalMin, sp.interval / (1 + sp.intervalShrinkPer100m * k)),
+    clusterMax: sp.clusterMax + Math.floor(sp.clusterGrowPer100m * k),
+  };
+}
+
+function spawnCluster(data: GameData, state: RunState, rng: Rng): void {
+  const e = data.enemies;
+  const sp = e.spawn;
+  const half = e.road.halfWidth - e.radius;
+  const { clusterMax } = spawnRate(data, state.distance);
+  const n = rng.int(sp.clusterMin, clusterMax);
+  const pool = e.kinds.filter((k) => k.minDistance <= state.distance);
+  const kindId = weightedPick(rng, Object.fromEntries(pool.map((k) => [k.id, k.weight])));
+  const kind = pool.find((k) => k.id === kindId)!;
+  const cx = rng.range(-half, half);
+  const cy = state.distance + sp.ahead;
   for (let i = 0; i < n && state.enemies.length < sp.maxAlive; i++) {
-    const pos = state.distance + sp.ahead + rng.range(0, sp.aheadJitter) + i * 0.6;
-    const e = makeEnemy(data, rng, state.distance, pos, false, state.nextUid++);
-    state.enemies.push(e);
-    ev.push({ type: 'spawn', enemy: e });
+    const hp = enemyHp(data, kind.hpMul, state.distance);
+    state.enemies.push({
+      uid: state.nextUid++,
+      kind: kind.id,
+      name: kind.name,
+      glyph: kind.glyph,
+      color: kind.color,
+      boss: false,
+      x: Math.max(-half, Math.min(half, cx + rng.range(-sp.clusterSpread, sp.clusterSpread))),
+      y: cy + rng.range(0, sp.clusterSpread * 1.5),
+      radius: e.radius,
+      speed: e.base.speed * kind.speedMul,
+      hp,
+      maxHp: hp,
+      bite: 0,
+    });
   }
 }
 
-function spawnBoss(data: GameData, state: RunState, rng: Rng, ev: RunEvent[]): void {
-  const e = makeEnemy(data, rng, state.nextBossAt, state.nextBossAt + 1, true, state.nextUid++);
-  state.bossUid = e.uid;
-  state.enemies.push(e);
-  ev.push({ type: 'spawn', enemy: e });
+/** at m のボスを作る（100m:1体目、200m:2体目…。一巡したら強くなって繰り返す） */
+export function makeBoss(data: GameData, at: number, y: number, uid: number): Enemy {
+  const e = data.enemies;
+  const index = Math.max(0, Math.round(at / e.bossEvery) - 1);
+  const def = e.bosses[index % e.bosses.length];
+  const hp = def.hp * (1 + e.bossHpGrowthPer100m * index);
+  return {
+    uid,
+    kind: def.id,
+    name: def.name,
+    glyph: def.glyph,
+    color: def.color,
+    boss: true,
+    x: 0,
+    y,
+    radius: e.bossRadius,
+    speed: def.speed,
+    hp,
+    maxHp: hp,
+    bite: 0,
+  };
 }
 
-function damage(state: RunState, e: Enemy, dmg: number, crit: boolean, s: HeroStats, ev: RunEvent[]): void {
-  e.hp -= dmg;
-  ev.push({ type: 'hit', enemy: e, damage: dmg, crit });
-  if (e.hp > 0) return;
-  const coin = Math.round(e.coin * s.coinMul);
-  state.coins += coin;
-  state.kills += 1;
-  if (e.boss) {
-    state.bossKills += 1;
-    state.bossUid = null; // 次のボスの位置は、片づけのときに進める（step の 6.）
-  }
-  ev.push({ type: 'kill', enemy: e, coin });
-}
+// ---------- 1コマすすめる ----------
 
-/**
- * dt 秒すすめる。状態は書きかえる。起きたことを返す。
- */
+/** dt 秒すすめる。状態は書きかえる。起きたことを返す */
 export function step(state: RunState, dt: number, data: GameData, potLv: Levels, rng: Rng): RunEvent[] {
   const ev: RunEvent[] = [];
   if (state.dead) return ev;
-  const s = heroStats(data, state.runLv, potLv, state.buffs);
-  const contact = data.enemies.contactRange;
-  state.hp = Math.min(s.maxHp, state.hp + s.regen * dt);
+  const s: SquadStats = squadStats(data, potLv);
+  const q = data.squad;
 
-  // 門の前：選ぶまで世界が止まる。放っておいても止まらないよう、一定時間で最初の門を自動で選ぶ
-  if (state.gate) {
-    state.gate.waited += dt;
-    if (state.gate.waited >= data.gates.autoPickSeconds) {
-      const option = chooseGate(data, state, potLv, 0);
-      if (option) ev.push({ type: 'gateChosen', option, auto: true });
+  // 1. 左右に動く（道からはみ出さない）
+  const lim = squadLimit(data, state.count);
+  const target = Math.max(-lim, Math.min(lim, state.targetX));
+  const dx = target - state.squadX;
+  state.squadX += Math.sign(dx) * Math.min(Math.abs(dx), q.moveSpeed * dt);
+  state.squadX = Math.max(-lim, Math.min(lim, state.squadX));
+
+  // 2. 奥へ進む（ボスがいる間は止まる）
+  if (state.bossUid === null) state.distance += q.advanceSpeed * dt;
+
+  // 3. 門をくぐる（部隊の中心がいる側の門が効く）
+  for (const g of state.gates) {
+    if (g.passed || g.y > state.distance) continue;
+    g.passed = true;
+    const side = state.squadX < 0 ? g.left : g.right;
+    const before = state.count;
+    state.count = Math.max(0, Math.min(q.maxCount, applyGate(state.count, side)));
+    ev.push({ type: 'gatePassed', side, before, after: state.count });
+  }
+  if (state.count <= 0) return die(state, ev);
+
+  // 4. 群れ・門・仁王像・ボスを出す
+  const ahead = data.enemies.spawn.ahead;
+  const nearBoss = (y: number): boolean => Math.abs(y - state.nextBossAt) < 8;
+  if (state.bossUid === null && state.distance >= state.nextBossAt - data.enemies.bossAhead) {
+    const boss = makeBoss(data, state.nextBossAt, state.distance + data.enemies.bossAhead, state.nextUid++);
+    state.enemies.push(boss);
+    state.bossUid = boss.uid;
+    ev.push({ type: 'bossAppear', enemy: boss });
+  }
+  while (state.nextGateAt - state.distance <= ahead) {
+    if (!nearBoss(state.nextGateAt)) state.gates.push(rollGatePair(data, rng, state.nextGateAt, state.nextUid++));
+    state.nextGateAt += data.gates.every;
+  }
+  while (state.nextStatueAt - state.distance <= ahead) {
+    if (!nearBoss(state.nextStatueAt)) {
+      state.statues.push({ uid: state.nextUid++, y: state.nextStatueAt, side: rng.chance(0.5) ? -1 : 1, hits: 0, awake: false, cooldown: 0 });
     }
-    return ev;
+    state.nextStatueAt += data.statues.every;
   }
-
-  // 1. 歩く（妖怪に触れている間は進めない。ボスがいる間はボスの位置より先へ進めない）
-  const blocked = state.enemies.some((e) => e.pos - state.distance <= contact);
-  if (!blocked) {
-    let next = state.distance + s.walkSpeed * dt;
-    if (state.bossUid !== null) next = Math.min(next, state.nextBossAt);
-    // 門は、まわりに妖怪がいないときだけ開く（群れの途中で止めない）
-    if (next >= state.nextGateAt && state.bossUid === null) {
-      next = state.nextGateAt;
-      if (state.enemies.length === 0) {
-        state.distance = next;
-        state.gate = { at: next, options: rollGateOptions(data, rng), waited: 0 };
-        state.projectiles = [];
-        ev.push({ type: 'gate', options: state.gate.options });
-        return ev;
-      }
-    }
-    state.distance = next;
-  }
-
-  // 2. 群れとボスを出す
-  if (state.bossUid === null && state.distance >= state.nextBossAt - data.enemies.bossSpawnLead) {
-    spawnBoss(data, state, rng, ev);
-  }
-  // 門の手前では新しい群れを出さない（門を開けるため）
-  const nearGate = state.nextGateAt - state.distance < data.enemies.spawn.ahead;
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0) {
     state.spawnTimer += spawnRate(data, state.distance).interval;
-    if (state.bossUid === null && !nearGate) spawnGroup(data, state, rng, ev);
+    if (state.bossUid === null) spawnCluster(data, state, rng);
   }
 
-  // 3. 妖怪が迫る・殴る
+  // 5. 妖怪が迫る（少しずつ部隊の方へ寄ってくる）
   for (const e of state.enemies) {
-    const gap = e.pos - state.distance;
-    if (gap > contact) {
-      e.pos = Math.max(state.distance + contact * 0.8, e.pos - e.speed * dt);
-      continue;
-    }
-    e.cooldown -= dt;
-    while (e.cooldown <= 0) {
-      e.cooldown += e.interval;
-      state.hp -= e.atk;
-      ev.push({ type: 'enemyHit', enemy: e, damage: e.atk });
-    }
-  }
-  if (state.hp <= 0) {
-    state.hp = 0;
-    state.dead = true;
-    ev.push({ type: 'dead' });
-    return ev;
+    e.y -= e.speed * dt;
+    const toward = state.squadX - e.x;
+    e.x += Math.sign(toward) * Math.min(Math.abs(toward), e.speed * 0.35 * dt);
   }
 
-  // 4. 手裏剣を投げる（射程内の近い妖怪から、本数ぶん別々に狙う）
-  state.heroCooldown -= dt;
-  if (state.heroCooldown <= 0) {
-    const targets = state.enemies
-      .filter((e) => e.hp > 0 && e.pos - state.distance <= s.range)
-      .sort((a, b) => a.pos - b.pos);
-    if (targets.length === 0) {
-      state.heroCooldown = 0;
+  // 6. 侍に触れた妖怪は相打ち。ボスは触れている侍を少しずつ倒す
+  let mem = members(data, state);
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    const r = e.radius + q.radius;
+    const i = mem.findIndex((m) => (m.x - e.x) ** 2 + (m.y - e.y) ** 2 <= r * r);
+    if (i < 0) continue;
+    if (e.boss) {
+      e.bite -= dt;
+      if (e.bite > 0) continue;
+      e.bite = 0.25;
     } else {
-      state.heroCooldown += s.attackInterval;
-      for (let i = 0; i < s.projectiles; i++) {
-        const t = targets[i % targets.length];
-        const crit = rng.chance(s.critRate);
-        const p: Projectile = {
-          uid: state.nextUid++,
-          pos: state.distance,
-          from: state.distance,
-          targetUid: t.uid,
-          damage: Math.round(s.atk * (crit ? s.critMultiplier : 1)),
-          crit,
-          pierceLeft: s.pierce,
-          hit: [],
-          maxPos: state.distance + s.range + 1,
-        };
-        state.projectiles.push(p);
-        ev.push({ type: 'throw', projectile: p });
+      e.hp = 0;
+      state.kills -= 1; // 相打ちは「倒した数」に数えない（下の片づけで +1 されるため）
+    }
+    ev.push({ type: 'memberLost', x: mem[i].x, y: mem[i].y });
+    state.count -= 1;
+    mem = members(data, state);
+    if (state.count <= 0) return die(state, ev);
+  }
+
+  // 7. 手裏剣を投げる（全員、まっすぐ奥へ）
+  state.cooldown -= dt;
+  if (state.cooldown <= 0) {
+    state.cooldown += s.attackInterval;
+    for (const m of mem) {
+      if (state.bullets.length >= q.maxBullets) break;
+      state.bullets.push({ uid: state.nextUid++, x: m.x, y: m.y + q.radius, maxY: state.distance + q.range, damage: s.atk });
+    }
+  }
+
+  // 8. 目覚めた仁王像が、近くの妖怪を撃つ
+  for (const st of state.statues) {
+    if (!st.awake) continue;
+    st.cooldown -= dt;
+    if (st.cooldown > 0) continue;
+    const sx = st.side * data.statues.x;
+    let best: Enemy | null = null;
+    let bestD = data.statues.range ** 2;
+    for (const e of state.enemies) {
+      if (e.hp <= 0 || e.y < state.distance - 1) continue;
+      const d = (e.x - sx) ** 2 + (e.y - st.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
       }
     }
+    if (!best) continue;
+    st.cooldown = data.statues.attackInterval;
+    best.hp -= s.statueAtk;
+    ev.push({ type: 'statueShot', statue: st, target: best });
   }
 
-  // 5. 手裏剣が飛ぶ・当たる（通り過ぎた妖怪に当たる。貫通があれば次の妖怪へ）
-  for (const p of state.projectiles) {
-    const before = p.pos;
-    p.pos += s.projectileSpeed * dt;
-    const passed = state.enemies
-      .filter((e) => e.hp > 0 && !p.hit.includes(e.uid) && e.pos <= p.pos && e.pos >= before - contact)
-      .sort((a, b) => a.pos - b.pos);
-    for (const e of passed) {
-      if (p.pierceLeft < 0) break;
-      p.hit.push(e.uid);
-      damage(state, e, p.damage, p.crit, s, ev);
-      p.pierceLeft -= 1;
+  // 9. 手裏剣が飛ぶ。通り道でいちばん手前のもの（妖怪・門・仁王像）に当たる
+  const gateH = data.gates.height / 2;
+  const stW = data.statues.width / 2;
+  for (const b of state.bullets) {
+    const y0 = b.y;
+    const y1 = b.y + q.bulletSpeed * dt;
+    b.y = y1;
+    let hitY = Infinity;
+    let hit: (() => void) | null = null;
+    for (const e of state.enemies) {
+      if (e.hp <= 0 || Math.abs(e.x - b.x) > e.radius + 0.08) continue;
+      const ey = e.y - e.radius;
+      if (ey >= y0 - e.radius * 2 && ey <= y1 && ey < hitY) {
+        hitY = ey;
+        hit = () => {
+          e.hp -= b.damage;
+        };
+      }
+    }
+    for (const g of state.gates) {
+      if (g.passed) continue;
+      const gy = g.y - gateH;
+      if (gy >= y0 && gy <= y1 && gy < hitY) {
+        const side = b.x < 0 ? g.left : g.right;
+        hitY = gy;
+        hit = () => hitGate(data, side);
+      }
+    }
+    for (const st of state.statues) {
+      if (st.awake || Math.abs(b.x - st.side * data.statues.x) > stW) continue;
+      const sy = st.y - stW;
+      if (sy >= y0 && sy <= y1 && sy < hitY) {
+        hitY = sy;
+        hit = () => {
+          st.hits += 1;
+          if (st.hits >= data.statues.hitsToWake) {
+            st.awake = true;
+            ev.push({ type: 'statueWake', statue: st });
+          }
+        };
+      }
+    }
+    if (hit) {
+      hit();
+      b.y = Infinity; // 当たった手裏剣は消す
     }
   }
-  state.projectiles = state.projectiles.filter((p) => p.pierceLeft >= 0 && p.pos < p.maxPos);
+  state.bullets = state.bullets.filter((b) => b.y <= b.maxY);
 
-  // 6. 倒れた妖怪を片づける。ボスを倒したら次のボスの位置へ
-  const bossDead = state.enemies.some((e) => e.boss && e.hp <= 0);
-  state.enemies = state.enemies.filter((e) => e.hp > 0);
-  if (bossDead) {
-    state.nextBossAt += data.enemies.bossEvery;
-    if (state.nextGateAt % data.enemies.bossEvery === 0) state.nextGateAt += data.gates.every;
+  // 10. 倒れた妖怪・通り過ぎたものを片づける
+  for (const e of state.enemies) {
+    if (e.hp > 0) continue;
+    state.kills += 1;
+    ev.push({ type: 'kill', enemy: e });
+    if (e.boss) {
+      state.bossKills += 1;
+      state.bossUid = null;
+      state.nextBossAt += data.enemies.bossEvery;
+      ev.push({ type: 'bossKill', enemy: e });
+    }
   }
+  const behind = state.distance - 4;
+  state.enemies = state.enemies.filter((e) => e.hp > 0 && e.y > behind);
+  state.gates = state.gates.filter((g) => g.y > behind);
+  state.statues = state.statues.filter((st) => st.y > behind - 4);
   return ev;
 }
 
-export function upgradeCost(data: GameData, state: RunState, id: string): number {
-  const def = data.upgrades.upgrades.find((u) => u.id === id);
-  if (!def) throw new Error(`unknown upgrade: ${id}`);
-  return levelCost(def.baseCost, def.costGrowth, state.runLv[id] ?? 0);
-}
-
-/** 小判で道中の強化を買う。買えたら true。体力を上げたら増えた分だけ回復する */
-export function buyUpgrade(data: GameData, state: RunState, potLv: Levels, id: string): boolean {
-  if (state.dead) return false;
-  const cost = upgradeCost(data, state, id);
-  if (state.coins < cost) return false;
-  const before: HeroStats = heroStats(data, state.runLv, potLv, state.buffs);
-  state.coins -= cost;
-  state.runLv = { ...state.runLv, [id]: (state.runLv[id] ?? 0) + 1 };
-  const after = heroStats(data, state.runLv, potLv, state.buffs);
-  state.hp += Math.max(0, after.maxHp - before.maxHp);
-  return true;
+function die(state: RunState, ev: RunEvent[]): RunEvent[] {
+  state.count = 0;
+  state.dead = true;
+  ev.push({ type: 'dead' });
+  return ev;
 }

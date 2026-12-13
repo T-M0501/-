@@ -1,0 +1,11 @@
+{
+  "_comment": "仁王像：道の端に立つ石像。手裏剣を当てて目覚めさせると、近くの妖怪を撃ってくれる",
+  "firstAt": 35,
+  "every": 60,
+  "x": 3.3,
+  "width": 1.4,
+  "hitsToWake": 25,
+  "attackInterval": 0.15,
+  "atk": 2,
+  "range": 14
+}

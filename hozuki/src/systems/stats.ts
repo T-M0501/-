@@ -1,50 +1,25 @@
-import type { Buffs, GameData, Levels } from './types';
+import type { GameData, Levels } from './types';
 
-export interface HeroStats {
-  maxHp: number;
+/** 潜在で決まる、その旅の部隊の能力 */
+export interface SquadStats {
+  startCount: number;
   atk: number;
   attackInterval: number;
-  regen: number;
-  critRate: number;
-  critMultiplier: number;
-  walkSpeed: number;
-  /** 射程（m） */
-  range: number;
-  /** 1回に投げる本数（近い敵から順に狙う） */
-  projectiles: number;
-  /** 1本が貫く数（0なら1体で消える） */
-  pierce: number;
-  projectileSpeed: number;
-  coinMul: number;
+  statueAtk: number;
   gemMul: number;
 }
 
-function sum(defs: { id: string; stat: string; perLevel: number }[], levels: Levels, stat: string): number {
-  return defs.filter((d) => d.stat === stat).reduce((s, d) => s + d.perLevel * (levels[d.id] ?? 0), 0);
+function sum(data: GameData, potLv: Levels, stat: string): number {
+  return data.potentials.potentials.filter((d) => d.stat === stat).reduce((s, d) => s + d.perLevel * (potLv[d.id] ?? 0), 0);
 }
 
-/** 道中の強化（runLv）・潜在（potLv）・鳥居の門（buffs）から主人公の能力を計算する */
-export function heroStats(data: GameData, runLv: Levels, potLv: Levels, buffs: Buffs = {}): HeroStats {
-  const b = (k: string): number => buffs[k] ?? 0;
-  const h = data.hero;
-  const u = data.upgrades.upgrades;
-  const p = data.potentials.potentials;
-  const atkPct = (sum(p, potLv, 'atkPct') + b('atkPct')) / 100;
-  const hpPct = (sum(p, potLv, 'hpPct') + b('hpPct')) / 100;
-  const speedPct = (sum(u, runLv, 'speed') + b('speedPct')) / 100;
+export function squadStats(data: GameData, potLv: Levels): SquadStats {
+  const q = data.squad;
   return {
-    maxHp: Math.round((h.baseHp + sum(u, runLv, 'hp')) * (1 + hpPct)),
-    atk: Math.round((h.baseAtk + sum(u, runLv, 'atk')) * (1 + atkPct)),
-    attackInterval: Math.max(h.minAttackInterval, h.attackInterval / (1 + speedPct)),
-    regen: h.baseRegen + sum(u, runLv, 'regen') + b('regen'),
-    critRate: Math.min(1, h.critRate + (sum(p, potLv, 'critPct') + b('critPct')) / 100),
-    critMultiplier: h.critMultiplier,
-    walkSpeed: h.walkSpeed * (1 + sum(p, potLv, 'walkPct') / 100),
-    range: h.range + b('range'),
-    projectiles: h.projectiles + b('projectiles'),
-    pierce: h.pierce + b('pierce'),
-    projectileSpeed: h.projectileSpeed,
-    coinMul: 1 + (sum(p, potLv, 'coinPct') + b('coinPct')) / 100,
-    gemMul: 1 + sum(p, potLv, 'gemPct') / 100,
+    startCount: Math.min(q.maxCount, q.startCount + sum(data, potLv, 'startCount')),
+    atk: q.atk * (1 + sum(data, potLv, 'atkPct') / 100),
+    attackInterval: Math.max(q.minAttackInterval, q.attackInterval / (1 + sum(data, potLv, 'ratePct') / 100)),
+    statueAtk: data.statues.atk * (1 + sum(data, potLv, 'statuePct') / 100),
+    gemMul: 1 + sum(data, potLv, 'gemPct') / 100,
   };
 }

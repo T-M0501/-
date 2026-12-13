@@ -1,12 +1,11 @@
 {
-  "_comment": "潜在（魂玉で買う永久強化）。倒れても残る。perLevel は % または 加算",
+  "_comment": "潜在（魂玉で買う永久強化）。倒れても残る",
   "gemsPer10m": 1,
   "potentials": [
-    { "id": "kenjutsu", "name": "剣術",   "desc": "攻撃 +{v}%",           "stat": "atkPct",   "perLevel": 10, "baseCost": 2, "costGrowth": 1.35, "maxLevel": 100 },
-    { "id": "taijutsu", "name": "体術",   "desc": "体力 +{v}%",           "stat": "hpPct",    "perLevel": 10, "baseCost": 2, "costGrowth": 1.35, "maxLevel": 100 },
-    { "id": "shingan",  "name": "心眼",   "desc": "会心率 +{v}%",         "stat": "critPct",  "perLevel": 2,  "baseCost": 4, "costGrowth": 1.5,  "maxLevel": 20 },
-    { "id": "kinun",    "name": "金運",   "desc": "小判 +{v}%",           "stat": "coinPct",  "perLevel": 10, "baseCost": 3, "costGrowth": 1.4,  "maxLevel": 50 },
-    { "id": "hayate",   "name": "疾風",   "desc": "歩く速さ +{v}%",       "stat": "walkPct",  "perLevel": 5,  "baseCost": 3, "costGrowth": 1.45, "maxLevel": 20 },
-    { "id": "tamashii", "name": "魂の器", "desc": "魂玉の獲得 +{v}%",     "stat": "gemPct",   "perLevel": 10, "baseCost": 5, "costGrowth": 1.5,  "maxLevel": 50 }
+    { "id": "ninzu",    "name": "同志",     "desc": "最初の人数 +{v}人",       "stat": "startCount", "perLevel": 1,  "baseCost": 5, "costGrowth": 1.6,  "maxLevel": 10 },
+    { "id": "kenjutsu", "name": "手裏剣術", "desc": "攻撃 +{v}%",              "stat": "atkPct",     "perLevel": 15, "baseCost": 2, "costGrowth": 1.35, "maxLevel": 100 },
+    { "id": "renda",    "name": "連投",     "desc": "投げる速さ +{v}%",        "stat": "ratePct",    "perLevel": 5,  "baseCost": 3, "costGrowth": 1.4,  "maxLevel": 40 },
+    { "id": "niou",     "name": "仁王の加護","desc": "仁王像の攻撃 +{v}%",     "stat": "statuePct",  "perLevel": 20, "baseCost": 3, "costGrowth": 1.4,  "maxLevel": 30 },
+    { "id": "tamashii", "name": "魂の器",   "desc": "魂玉の獲得 +{v}%",        "stat": "gemPct",     "perLevel": 10, "baseCost": 5, "costGrowth": 1.5,  "maxLevel": 50 }
   ]
 }

@@ -1,38 +1,87 @@
 import { describe, expect, it } from 'vitest';
 import { DATA } from '../src/data';
 import { createRng } from '../src/systems/rng';
-import { buyUpgrade, chooseGate, makeEnemy, newRun, spawnRate, step, upgradeCost, type RunState } from '../src/systems/run';
-import { heroStats } from '../src/systems/stats';
+import {
+  applyGate, formation, hitGate, makeBoss, members, newRun, rollGatePair, spawnRate, squadLimit, step,
+  type Enemy, type RunState,
+} from '../src/systems/run';
 
-function simulate(seed: number, potLv = {}, maxSec = 3600) {
+const DT = 1 / 30;
+
+/** 群れ・門・仁王像・ボスを出さない、静かな道 */
+function quiet(count = 1): { run: RunState; rng: ReturnType<typeof createRng> } {
+  const run = newRun(DATA, {});
+  run.count = count;
+  run.spawnTimer = 1e9;
+  run.nextGateAt = 1e9;
+  run.nextStatueAt = 1e9;
+  run.nextBossAt = 1e9;
+  return { run, rng: createRng(1) };
+}
+
+function enemyAt(run: RunState, x: number, y: number, hp = 1, speed = 0): Enemy {
+  const e: Enemy = { uid: run.nextUid++, kind: 'kooni', name: '小鬼', glyph: '鬼', color: '#000', boss: false, x, y, radius: DATA.enemies.radius, speed, hp, maxHp: hp, bite: 0 };
+  run.enemies.push(e);
+  return e;
+}
+
+function simulate(seed: number, potLv = {}, maxSec = 1800) {
   const rng = createRng(seed);
   const run = newRun(DATA, potLv);
-  let t = 0;
-  while (!run.dead && t < maxSec) {
-    step(run, 0.05, DATA, potLv, rng);
-    if (run.gate) chooseGate(DATA, run, potLv, 0);
-    t += 0.05;
+  for (let t = 0; t < maxSec && !run.dead; t += DT) {
+    const g = run.gates.filter((g) => !g.passed).sort((a, b) => a.y - b.y)[0];
+    if (g) run.targetX = applyGate(run.count, g.left) > applyGate(run.count, g.right) ? -2 : 2;
+    step(run, DT, DATA, potLv, rng);
   }
   return run;
 }
 
-/** 妖怪1体だけを置いた道（群れは出さない） */
-function lone(pos: number, hp = 1000): { run: RunState; rng: ReturnType<typeof createRng> } {
-  const rng = createRng(9);
-  const run = newRun(DATA, {});
-  run.spawnTimer = 1e9;
-  const e = makeEnemy(DATA, rng, 0, pos, false, 99);
-  e.hp = e.maxHp = hp;
-  run.enemies.push(e);
-  return { run, rng };
-}
-
-describe('道中（撃つ遊び）', () => {
-  it('0m・体力満タンで始まる', () => {
+describe('部隊', () => {
+  it('0m・最初の人数で始まる', () => {
     const run = newRun(DATA, {});
     expect(run.distance).toBe(0);
-    expect(run.hp).toBe(heroStats(DATA, {}, {}).maxHp);
-    expect(run.enemies).toEqual([]);
+    expect(run.count).toBe(DATA.squad.startCount);
+    expect(newRun(DATA, { ninzu: 2 }).count).toBe(DATA.squad.startCount + 2);
+  });
+
+  it('並びは前の列から rowWidth 人ずつ、左右対称', () => {
+    const f = formation(DATA, DATA.squad.rowWidth + 1);
+    expect(f.filter((o) => o.dy === 0)).toHaveLength(DATA.squad.rowWidth);
+    expect(f[f.length - 1].dy).toBeLessThan(0);
+    const front = f.filter((o) => o.dy === 0).reduce((s, o) => s + o.dx, 0);
+    expect(front).toBeCloseTo(0);
+  });
+
+  it('自動で奥へ進み、指で動かした方へ寄る（道からははみ出さない）', () => {
+    const { run, rng } = quiet(3);
+    run.targetX = 100;
+    for (let i = 0; i < 60; i++) step(run, DT, DATA, {}, rng);
+    expect(run.distance).toBeGreaterThan(0);
+    expect(run.squadX).toBeCloseTo(squadLimit(DATA, 3));
+  });
+
+  it('全員がまっすぐ奥へ手裏剣を投げ、当たった妖怪は倒れる', () => {
+    const { run, rng } = quiet(2);
+    const m = members(DATA, run);
+    const e = enemyAt(run, m[0].x, 6);
+    step(run, DT, DATA, {}, rng);
+    expect(run.bullets.length).toBe(2);
+    for (let i = 0; i < 30; i++) step(run, DT, DATA, {}, rng);
+    expect(run.enemies.includes(e)).toBe(false);
+    expect(run.kills).toBe(1);
+  });
+
+  it('妖怪に触れた侍は相打ちで減る。0人で倒れる', () => {
+    const { run, rng } = quiet(2);
+    run.cooldown = 1e9; // 投げない
+    enemyAt(run, run.squadX - 0.35, run.distance + 0.2);
+    step(run, DT, DATA, {}, rng);
+    expect(run.count).toBe(1);
+    expect(run.kills).toBe(0);
+    enemyAt(run, run.squadX, run.distance + 0.2);
+    const ev = step(run, DT, DATA, {}, rng);
+    expect(run.dead).toBe(true);
+    expect(ev.some((e) => e.type === 'dead')).toBe(true);
   });
 
   it('同じシードなら同じ結果になる', () => {
@@ -42,139 +91,130 @@ describe('道中（撃つ遊び）', () => {
     expect(a.kills).toBe(b.kills);
   });
 
-  it('強化しなければいずれ倒れる', () => {
-    const run = simulate(1);
+  it('いずれ倒れる。潜在を上げると遠くまで行ける', () => {
+    const weak = simulate(7);
+    const strong = simulate(7, { ninzu: 5, kenjutsu: 20 });
+    expect(weak.dead).toBe(true);
+    expect(strong.distance).toBeGreaterThan(weak.distance);
+  });
+});
+
+describe('門', () => {
+  it('+N・-N・×N で人数が変わる', () => {
+    expect(applyGate(3, { op: 'add', value: 2, hits: 0 })).toBe(5);
+    expect(applyGate(3, { op: 'add', value: -2, hits: 0 })).toBe(1);
+    expect(applyGate(3, { op: 'mul', value: 3, hits: 0 })).toBe(9);
+  });
+
+  it('少なくとも片方は良い門', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const g = rollGatePair(DATA, createRng(seed), 10, 1);
+      const good = (s: typeof g.left) => s.op === 'mul' || s.value > 0;
+      expect(good(g.left) || good(g.right)).toBe(true);
+    }
+  });
+
+  it('撃つと数が良くなる（-3 → -2 …、+0 は飛ばす）', () => {
+    const side = { op: 'add' as const, value: -1, hits: 0 };
+    for (let i = 0; i < DATA.gates.hitsPerStep; i++) hitGate(DATA, side);
+    expect(side.value).toBe(1);
+  });
+
+  it('部隊の中心がいる側の門が効き、人数の上限は超えない', () => {
+    const { run, rng } = quiet(2);
+    run.cooldown = 1e9;
+    run.squadX = -1;
+    run.targetX = -1;
+    run.gates.push({ uid: 999, y: 0.01, left: { op: 'mul', value: 100, hits: 0 }, right: { op: 'add', value: -5, hits: 0 }, passed: false });
+    step(run, DT, DATA, {}, rng);
+    expect(run.count).toBe(DATA.squad.maxCount);
+  });
+
+  it('悪い門で0人になると倒れる', () => {
+    const { run, rng } = quiet(2);
+    run.gates.push({ uid: 999, y: 0.01, left: { op: 'add', value: -5, hits: 0 }, right: { op: 'add', value: -5, hits: 0 }, passed: false });
+    step(run, DT, DATA, {}, rng);
     expect(run.dead).toBe(true);
-    expect(run.distance).toBeGreaterThan(0);
-    expect(run.kills).toBeGreaterThan(0);
   });
 
-  it('群れが右から出てきて迫ってくる', () => {
-    const rng = createRng(3);
-    const run = newRun(DATA, {});
-    for (let i = 0; i < 200 && run.enemies.length === 0; i++) step(run, 0.05, DATA, {}, rng);
-    expect(run.enemies.length).toBeGreaterThan(0);
-    const e = run.enemies[0];
-    expect(e.pos - run.distance).toBeGreaterThan(DATA.hero.range);
-    const gap = e.pos - run.distance;
-    step(run, 0.05, DATA, {}, rng);
-    expect(run.enemies[0].pos - run.distance).toBeLessThan(gap);
-  });
-
-  it('射程の外の妖怪には投げない', () => {
-    const { run, rng } = lone(DATA.hero.range + 5);
-    run.enemies[0].speed = 0;
-    const ev = step(run, 0.05, DATA, {}, rng);
-    expect(ev.some((e) => e.type === 'throw')).toBe(false);
-  });
-
-  it('射程内なら手裏剣を投げ、飛んでいって当たる', () => {
-    const { run, rng } = lone(5);
-    run.enemies[0].speed = 0;
-    const hp = run.enemies[0].hp;
-    const thrown = step(run, 0.05, DATA, {}, rng);
-    expect(thrown.some((e) => e.type === 'throw')).toBe(true);
-    for (let i = 0; i < 20; i++) step(run, 0.05, DATA, {}, rng);
-    expect(run.enemies[0].hp).toBeLessThan(hp);
-  });
-
-  it('妖怪に触れている間は進めず、殴られる', () => {
-    const { run, rng } = lone(0.5);
-    const hp = run.hp;
-    for (let i = 0; i < 40; i++) step(run, 0.05, DATA, {}, rng);
-    expect(run.distance).toBe(0);
-    expect(run.hp).toBeLessThan(hp);
-  });
-
-  it('貫通があれば、並んだ妖怪を2体まとめて倒せる', () => {
-    const rng = createRng(1);
-    const run = newRun(DATA, {});
-    run.spawnTimer = 1e9;
-    run.buffs = { pierce: 1 };
-    for (const [uid, pos] of [[1, 5], [2, 6]] as const) {
-      const e = makeEnemy(DATA, rng, 0, pos, false, uid);
-      e.speed = 0;
-      e.hp = e.maxHp = 1;
-      run.enemies.push(e);
+  it('手裏剣は門に当たると消え、門の数が上がる', () => {
+    const { run, rng } = quiet(1);
+    const g = { uid: 999, y: 3, left: { op: 'add' as const, value: 1, hits: 0 }, right: { op: 'add' as const, value: 1, hits: 0 }, passed: false };
+    run.gates.push(g);
+    run.distance = 0;
+    for (let i = 0; i < 10; i++) {
+      step(run, DT, DATA, {}, rng);
+      run.distance = 0; // 進まないようにする
     }
-    for (let i = 0; i < 20; i++) step(run, 0.05, DATA, {}, rng);
-    expect(run.kills).toBe(2);
+    expect(g.right.hits).toBeGreaterThan(0);
   });
+});
 
-  it('手裏剣の本数が増えると、別々の妖怪を狙う', () => {
-    const rng = createRng(1);
-    const run = newRun(DATA, {});
-    run.spawnTimer = 1e9;
-    run.buffs = { projectiles: 1 };
-    for (const [uid, pos] of [[1, 5], [2, 8]] as const) {
-      const e = makeEnemy(DATA, rng, 0, pos, false, uid);
-      e.speed = 0;
-      run.enemies.push(e);
+describe('仁王像', () => {
+  it('手裏剣を当てると目覚め、近くの妖怪を撃つ', () => {
+    const { run, rng } = quiet(1);
+    const st = { uid: 500, y: 4, side: 1 as const, hits: DATA.statues.hitsToWake - 1, awake: false, cooldown: 0 };
+    run.statues.push(st);
+    run.squadX = run.targetX = DATA.statues.x;
+    let woke = false;
+    for (let i = 0; i < 40 && !woke; i++) {
+      woke = step(run, DT, DATA, {}, rng).some((e) => e.type === 'statueWake');
+      run.distance = 0;
     }
-    const ev = step(run, 0.05, DATA, {}, rng);
-    const targets = ev.flatMap((e) => (e.type === 'throw' ? [e.projectile.targetUid] : []));
-    expect(new Set(targets)).toEqual(new Set([1, 2]));
+    expect(st.awake).toBe(true);
+    const e = enemyAt(run, -3, 6, 1);
+    let shot = false;
+    for (let i = 0; i < 10 && !shot; i++) {
+      shot = step(run, DT, DATA, {}, rng).some((x) => x.type === 'statueShot' && x.target === e);
+      run.distance = 0;
+    }
+    expect(shot).toBe(true);
   });
+});
 
-  it('遠いほど群れが多く、敵が強い', () => {
+describe('群れとボス', () => {
+  it('遠いほど群れが多く、間隔が短い', () => {
     expect(spawnRate(DATA, 300).interval).toBeLessThan(spawnRate(DATA, 0).interval);
-    expect(spawnRate(DATA, 300).groupMax).toBeGreaterThan(spawnRate(DATA, 0).groupMax);
-    expect(makeEnemy(DATA, createRng(5), 500, 0, false).atk).toBeGreaterThan(makeEnemy(DATA, createRng(5), 0, 0, false).atk);
-  });
-
-  it('ボスを倒すまで、ボスの位置より先へ進めない', () => {
-    const rng = createRng(2);
-    const pot = { kenjutsu: 5 };
-    const run = newRun(DATA, pot);
-    run.distance = DATA.enemies.bossEvery - 2;
-    run.nextGateAt = 1e9;
-    run.spawnTimer = 1e9;
-    let maxDist = 0;
-    let sawBoss = false;
-    for (let i = 0; i < 400 && !run.dead; i++) {
-      step(run, 0.05, DATA, pot, rng);
-      if (run.bossUid !== null) {
-        sawBoss = true;
-        maxDist = Math.max(maxDist, run.distance);
-      }
-    }
-    expect(sawBoss).toBe(true);
-    expect(maxDist).toBeLessThanOrEqual(DATA.enemies.bossEvery);
+    expect(spawnRate(DATA, 300).clusterMax).toBeGreaterThan(spawnRate(DATA, 0).clusterMax);
   });
 
   it('同時に出る妖怪の数には上限がある', () => {
     const rng = createRng(4);
-    const pot = { taijutsu: 100 };
-    const run = newRun(DATA, pot);
+    const run = newRun(DATA, {});
+    run.count = 40;
     run.distance = 400;
-    run.nextGateAt = 1e9;
     run.nextBossAt = 1e9;
+    run.cooldown = 1e9;
     let max = 0;
-    for (let i = 0; i < 2000 && !run.dead; i++) {
-      step(run, 0.05, DATA, pot, rng);
+    for (let i = 0; i < 1500 && !run.dead; i++) {
+      step(run, DT, DATA, {}, rng);
+      run.cooldown = 1e9;
       max = Math.max(max, run.enemies.length);
     }
     expect(max).toBeLessThanOrEqual(DATA.enemies.spawn.maxAlive);
   });
 
-  it('小判で強化を買うと値段が上がり、体力の分は回復する', () => {
-    const run = newRun(DATA, {});
-    run.coins = 1000;
-    const c0 = upgradeCost(DATA, run, 'hp');
-    const hp0 = run.hp;
-    expect(buyUpgrade(DATA, run, {}, 'hp')).toBe(true);
-    expect(run.coins).toBe(1000 - c0);
-    expect(upgradeCost(DATA, run, 'hp')).toBeGreaterThan(c0);
-    expect(run.hp).toBe(hp0 + DATA.upgrades.upgrades.find((u) => u.id === 'hp')!.perLevel);
+  it('100mでボスが出て、倒すまで進めない。倒すと次は200m', () => {
+    const { run, rng } = quiet(1);
+    run.nextBossAt = DATA.enemies.bossEvery;
+    run.distance = DATA.enemies.bossEvery - DATA.enemies.bossAhead;
+    run.cooldown = 1e9;
+    const ev = step(run, DT, DATA, {}, rng);
+    expect(ev.some((e) => e.type === 'bossAppear')).toBe(true);
+    const d = run.distance;
+    step(run, DT, DATA, {}, rng);
+    expect(run.distance).toBe(d);
+    run.enemies.find((e) => e.boss)!.hp = 0;
+    step(run, DT, DATA, {}, rng);
+    expect(run.bossKills).toBe(1);
+    expect(run.nextBossAt).toBe(DATA.enemies.bossEvery * 2);
   });
 
-  it('小判が足りなければ買えない', () => {
-    expect(buyUpgrade(DATA, newRun(DATA, {}), {}, 'atk')).toBe(false);
-  });
-
-  it('潜在を上げると遠くまで進める', () => {
-    const weak = simulate(7);
-    const strong = simulate(7, { kenjutsu: 30, taijutsu: 30 });
-    expect(strong.distance).toBeGreaterThan(weak.distance);
+  it('ボスは一巡すると強くなる', () => {
+    const n = DATA.enemies.bosses.length;
+    const first = makeBoss(DATA, DATA.enemies.bossEvery, 0, 1);
+    const again = makeBoss(DATA, DATA.enemies.bossEvery * (n + 1), 0, 2);
+    expect(again.kind).toBe(first.kind);
+    expect(again.maxHp).toBeGreaterThan(first.maxHp);
   });
 });

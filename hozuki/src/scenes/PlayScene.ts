@@ -3,9 +3,7 @@ import L from '../../data/layout.json';
 import ART from '../../data/art.json';
 import { DATA } from '../data';
 import { createRng, type Rng } from '../systems/rng';
-import { buyUpgrade, chooseGate, newRun, step, upgradeCost, type RunEvent, type RunState } from '../systems/run';
-import type { GateOption } from '../systems/types';
-import { heroStats } from '../systems/stats';
+import { newRun, squadLimit, step, type RunState } from '../systems/run';
 import { buyPotential, gemsForRun, potentialCost } from '../systems/meta';
 import type { SaveData } from '../systems/save';
 import { loadSave, writeSave } from '../save/store';
@@ -16,7 +14,7 @@ const H = L.gameHeight;
 const FONT = L.font;
 const INK = '#f3e6c8';
 const GOLD = '#e8b84a';
-const SHU = 0xc8443a; // 朱色
+const GEM = '#9fd8e8';
 
 /** 押せるボタン（指で押せる大きさ。ホバーには頼らない） */
 interface Button {
@@ -26,27 +24,21 @@ interface Button {
   setEnabled(on: boolean): void;
 }
 
+type Screen = 'title' | 'play' | 'result';
+
 export class PlayScene extends Phaser.Scene {
   private save!: SaveData;
   private run!: RunState;
   private rng!: Rng;
-  private autoBuy = false;
-  private saveTimer = 0;
-
-  // 表示
+  private screen: Screen = 'title';
   private field!: FieldView;
   private distText!: Phaser.GameObjects.Text;
-  private bestText!: Phaser.GameObjects.Text;
-  private coinText!: Phaser.GameObjects.Text;
+  private countText!: Phaser.GameObjects.Text;
   private gemText!: Phaser.GameObjects.Text;
-  private hpBar!: Phaser.GameObjects.Graphics;
-  private hpText!: Phaser.GameObjects.Text;
-  private statText!: Phaser.GameObjects.Text;
-  private upButtons = new Map<string, Button>();
-  private autoButton!: Button;
   private overlay: Phaser.GameObjects.Container | null = null;
-  private gatePanel: Phaser.GameObjects.Container | null = null;
-  private gateTimer: Phaser.GameObjects.Text | null = null;
+  private drag: { px: number; x: number } | null = null;
+  private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
+  private lastResult: { gained: number; best: boolean } | null = null;
 
   constructor() {
     super('Play');
@@ -55,23 +47,22 @@ export class PlayScene extends Phaser.Scene {
   preload(): void {
     // 絵が届いたものだけ読む（art.json で null のものは図形で代用）
     this.load.setPath(ART.basePath);
-    if (ART.hero.walk) this.load.image('hero_walk', ART.hero.walk);
-    if (ART.hero.attack) this.load.image('hero_attack', ART.hero.attack);
-    if (ART.road) this.load.image('bg_road', ART.road);
-    for (const [id, file] of Object.entries(ART.enemies as Record<string, string | null>)) {
-      if (file) this.load.image(`enemy_${id}`, file);
-    }
+    if (ART.portrait) this.load.image('portrait', ART.portrait);
+    if (ART.member) this.load.image('member', ART.member);
+    if (ART.statue) this.load.image('statue', ART.statue);
+    if (ART.statueAwake) this.load.image('statueAwake', ART.statueAwake);
+    const files = { ...(ART.enemies as Record<string, string | null>), ...(ART.bosses as Record<string, string | null>) };
+    for (const [id, file] of Object.entries(files)) if (file) this.load.image(`enemy_${id}`, file);
   }
 
   create(): void {
     this.save = loadSave();
     this.rng = createRng(Date.now() >>> 0);
     this.run = newRun(DATA, this.save.potLv);
-
     this.field = new FieldView(this);
     this.makeHeader();
-    this.makePanel();
-    this.refresh();
+    this.setupInput();
+    this.showTitle();
 
     // ブラウザが裏に回ったら保存する（Phaser は裏に回ると自動で止まる）
     document.addEventListener('visibilitychange', () => {
@@ -80,44 +71,58 @@ export class PlayScene extends Phaser.Scene {
   }
 
   update(_t: number, deltaMs: number): void {
-    if (this.overlay) return; // 結果・潜在の画面を開いている間は止める
-    // 大きく飛んだときに一気に進まないよう、細かく分けて進める
-    let dt = Math.min(deltaMs / 1000, 0.25);
-    while (dt > 0 && !this.run.dead) {
-      const d = Math.min(dt, 0.05);
-      dt -= d;
-      this.handle(step(this.run, d, DATA, this.save.potLv, this.rng));
+    if (this.screen === 'play' && !this.overlay) {
+      this.readKeys(deltaMs / 1000);
+      // 大きく飛んだときに一気に進まないよう、細かく分けて進める
+      let dt = Math.min(deltaMs / 1000, 0.1);
+      while (dt > 0 && !this.run.dead) {
+        const d = Math.min(dt, 1 / 30);
+        dt -= d;
+        const ev = step(this.run, d, DATA, this.save.potLv, this.rng);
+        this.field.handle(ev, this.run);
+        if (ev.some((e) => e.type === 'dead')) this.onDead();
+      }
     }
-    if (this.autoBuy) this.autoUpgrade();
-
-    this.saveTimer += deltaMs / 1000;
-    if (this.saveTimer >= L.autosaveSeconds) {
-      this.saveTimer = 0;
-      this.save.bestDistance = Math.max(this.save.bestDistance, this.run.distance);
-      writeSave(this.save);
-    }
-    this.field.draw(this.run, deltaMs, this.time.now);
-    this.refresh();
+    this.field.draw(this.run, deltaMs);
+    this.refreshHeader();
   }
 
-  // ---------- 進行 ----------
+  // ---------- 操作：指でなぞって左右に動かす（PCは A/D・←→ でも） ----------
 
-  private handle(events: RunEvent[]): void {
-    this.field.handle(events, this.run);
-    for (const e of events) {
-      if (e.type === 'gate') this.showGate(e.options);
-      else if (e.type === 'gateChosen') this.onGateChosen(e.option);
-      else if (e.type === 'dead') this.onDead();
-    }
+  private setupInput(): void {
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.screen !== 'play' || this.overlay) return;
+      this.drag = { px: p.x, x: this.run.targetX };
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!this.drag || !p.isDown) return;
+      const lim = squadLimit(DATA, this.run.count);
+      const x = this.drag.x + this.field.toRoadX(W / 2 + (p.x - this.drag.px) * L.dragSensitivity);
+      this.run.targetX = Math.max(-lim, Math.min(lim, x));
+      // 道の端を越えてなぞった分は捨てる（戻すとすぐ反応するように）
+      if (x !== this.run.targetX) this.drag = { px: p.x, x: this.run.targetX };
+    });
+    this.input.on('pointerup', () => (this.drag = null));
+    const kb = this.input.keyboard;
+    if (kb) this.keys = kb.addKeys('A,D,LEFT,RIGHT') as Record<string, Phaser.Input.Keyboard.Key>;
   }
 
-  /** 自動強化：買える中でいちばん安いものを買う */
-  private autoUpgrade(): void {
-    for (let i = 0; i < 10; i++) {
-      const ids = DATA.upgrades.upgrades.map((u) => u.id);
-      ids.sort((a, b) => upgradeCost(DATA, this.run, a) - upgradeCost(DATA, this.run, b));
-      if (!buyUpgrade(DATA, this.run, this.save.potLv, ids[0])) return;
-    }
+  private readKeys(dt: number): void {
+    const k = this.keys;
+    if (!k.A) return;
+    const dir = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
+    if (dir === 0) return;
+    const lim = squadLimit(DATA, this.run.count);
+    this.run.targetX = Math.max(-lim, Math.min(lim, this.run.squadX + dir * DATA.squad.moveSpeed * dt * 2));
+  }
+
+  // ---------- 流れ ----------
+
+  private startRun(): void {
+    this.closeOverlay();
+    this.field.reset();
+    this.run = newRun(DATA, this.save.potLv);
+    this.screen = 'play';
   }
 
   private onDead(): void {
@@ -127,102 +132,33 @@ export class PlayScene extends Phaser.Scene {
     this.save.runs += 1;
     this.save.bestDistance = Math.max(this.save.bestDistance, this.run.distance);
     writeSave(this.save);
-    this.time.delayedCall(600, () => this.showResult(gained, best));
-  }
-
-  private restart(): void {
-    this.run = newRun(DATA, this.save.potLv);
-    this.field.reset();
-    this.hideGate();
-    this.closeOverlay();
-  }
-
-  // ---------- 鳥居の門（2つから1つを選ぶ） ----------
-
-  private showGate(options: GateOption[]): void {
-    this.hideGate();
-    const c = this.add.container(0, 0);
-    const top = L.fieldTop + 20;
-    c.add(this.add.rectangle(0, L.fieldTop, W, L.fieldBottom - L.fieldTop, 0x0a0810, 0.55).setOrigin(0));
-    c.add(this.add.text(W / 2, top + 40, '鳥居の門 ― どちらをくぐる？', { fontFamily: FONT, fontSize: '36px', color: INK, stroke: '#000', strokeThickness: 4 }).setOrigin(0.5));
-    this.gateTimer = this.add.text(W / 2, top + 90, '', { fontFamily: FONT, fontSize: '22px', color: '#c8b890' }).setOrigin(0.5);
-    c.add(this.gateTimer);
-    const bw = (W - 48) / options.length;
-    options.forEach((o, i) => {
-      const x = 16 + i * (bw + 16);
-      const y = top + 130;
-      const h = 300;
-      const bg = this.add.rectangle(x, y, bw, h, 0x2a1a14, 0.95).setOrigin(0).setStrokeStyle(4, SHU).setInteractive();
-      const g = this.add.graphics();
-      // 門の形（柱2本と笠木）
-      g.fillStyle(SHU, 1);
-      g.fillRect(x + bw * 0.22, y + 40, 12, 120);
-      g.fillRect(x + bw * 0.78 - 12, y + 40, 12, 120);
-      g.fillRect(x + bw * 0.12, y + 30, bw * 0.76, 14);
-      g.fillRect(x + bw * 0.18, y + 62, bw * 0.64, 8);
-      const name = this.add.text(x + bw / 2, y + 200, o.name, { fontFamily: FONT, fontSize: '32px', color: INK, fontStyle: 'bold' }).setOrigin(0.5);
-      const desc = this.add.text(x + bw / 2, y + 250, o.desc.replace('{v}', String(o.value)), { fontFamily: FONT, fontSize: '26px', color: GOLD }).setOrigin(0.5);
-      bg.on('pointerdown', () => {
-        const opt = chooseGate(DATA, this.run, this.save.potLv, i);
-        if (opt) this.onGateChosen(opt);
-      });
-      c.add([bg, g, name, desc]);
-    });
-    this.gatePanel = c;
-  }
-
-  private onGateChosen(o: GateOption): void {
-    this.hideGate();
-    this.field.floatText(W / 2, L.fieldTop + 160, `${o.name}をくぐった`, GOLD, 36, true);
-  }
-
-  private hideGate(): void {
-    this.gatePanel?.destroy();
-    this.gatePanel = null;
-    this.gateTimer = null;
+    this.lastResult = { gained, best };
+    this.screen = 'result';
+    this.drag = null;
+    this.time.delayedCall(700, () => this.showResult());
   }
 
   // ---------- 画面上部 ----------
 
   private makeHeader(): void {
-    this.add.rectangle(0, 0, W, L.fieldTop, 0x14101c).setOrigin(0);
-    this.distText = this.add.text(W / 2, 70, '0 m', { fontFamily: FONT, fontSize: '72px', color: INK, fontStyle: 'bold' }).setOrigin(0.5);
-    this.bestText = this.add.text(W / 2, 130, '', { fontFamily: FONT, fontSize: '26px', color: '#a89a80' }).setOrigin(0.5);
-    this.coinText = this.add.text(24, 180, '', { fontFamily: FONT, fontSize: '30px', color: GOLD }).setOrigin(0, 0.5);
-    this.gemText = this.add.text(W - 24, 180, '', { fontFamily: FONT, fontSize: '30px', color: '#9fd8e8' }).setOrigin(1, 0.5);
+    this.add.rectangle(0, 0, W, L.headerHeight, 0x14101c, 0.85).setOrigin(0).setDepth(1500);
+    this.distText = this.add.text(W / 2, 60, '0 m', { fontFamily: FONT, fontSize: '72px', color: INK, fontStyle: 'bold' }).setOrigin(0.5).setDepth(1501);
+    this.countText = this.add.text(24, 120, '', { fontFamily: FONT, fontSize: '32px', color: '#9fd8ff' }).setOrigin(0, 0.5).setDepth(1501);
+    this.gemText = this.add.text(W - 24, 120, '', { fontFamily: FONT, fontSize: '32px', color: GEM }).setOrigin(1, 0.5).setDepth(1501);
   }
 
-  // ---------- 画面下部（強化） ----------
-
-  private makePanel(): void {
-    this.add.rectangle(0, L.fieldBottom, W, H - L.fieldBottom, 0x1e1712).setOrigin(0);
-    this.hpBar = this.add.graphics();
-    this.hpText = this.add.text(W / 2, L.fieldBottom + 30, '', { fontFamily: FONT, fontSize: '24px', color: INK }).setOrigin(0.5);
-    this.statText = this.add.text(W / 2, L.fieldBottom + 66, '', { fontFamily: FONT, fontSize: '22px', color: '#a89a80' }).setOrigin(0.5);
-
-    const bw = (W - 48) / 2;
-    const bh = L.buttonHeight;
-    DATA.upgrades.upgrades.forEach((u, i) => {
-      const x = 16 + (i % 2) * (bw + 16);
-      const y = L.fieldBottom + 96 + Math.floor(i / 2) * (bh + 12);
-      const b = this.makeButton(x, y, bw, bh, u.name, () => {
-        buyUpgrade(DATA, this.run, this.save.potLv, u.id);
-        this.refresh();
-      });
-      this.upButtons.set(u.id, b);
-    });
-    const y = L.fieldBottom + 96 + 2 * (bh + 12);
-    this.autoButton = this.makeButton(16, y, bw, bh, '自動強化', () => {
-      this.autoBuy = !this.autoBuy;
-      this.refresh();
-    });
-    this.makeButton(32 + bw, y, bw, bh, '潜在を磨く', () => this.showPotentials()).sub.setText('魂玉で永久強化');
+  private refreshHeader(): void {
+    this.distText.setText(`${Math.floor(this.run.distance)} m`);
+    this.countText.setText(`侍 ${this.run.count}人`);
+    this.gemText.setText(`魂玉 ${this.save.gems}`);
   }
+
+  // ---------- ボタンと重ねる画面 ----------
 
   private makeButton(x: number, y: number, w: number, h: number, label: string, onTap: () => void): Button {
     const bg = this.add.rectangle(x, y, w, h, 0x3a2a20).setOrigin(0).setStrokeStyle(3, 0x8a6a40).setInteractive();
-    const title = this.add.text(x + w / 2, y + h * 0.36, label, { fontFamily: FONT, fontSize: '30px', color: INK, fontStyle: 'bold' }).setOrigin(0.5);
-    const sub = this.add.text(x + w / 2, y + h * 0.74, '', { fontFamily: FONT, fontSize: '20px', color: '#c8b890' }).setOrigin(0.5);
+    const title = this.add.text(x + w / 2, y + h * 0.38, label, { fontFamily: FONT, fontSize: '34px', color: INK, fontStyle: 'bold' }).setOrigin(0.5);
+    const sub = this.add.text(x + w / 2, y + h * 0.76, '', { fontFamily: FONT, fontSize: '20px', color: '#c8b890' }).setOrigin(0.5);
     let enabled = true;
     bg.on('pointerdown', () => {
       if (!enabled) return;
@@ -243,40 +179,6 @@ export class PlayScene extends Phaser.Scene {
     };
   }
 
-  private refresh(): void {
-    const r = this.run;
-    const s = heroStats(DATA, r.runLv, this.save.potLv, r.buffs);
-    this.distText.setText(`${Math.floor(r.distance)} m`);
-    this.bestText.setText(`最高記録 ${Math.floor(Math.max(this.save.bestDistance, r.distance))} m`);
-    this.coinText.setText(`小判 ${r.coins}`);
-    this.gemText.setText(`魂玉 ${this.save.gems}`);
-
-    const bw = W - 32;
-    this.hpBar.clear();
-    this.hpBar.fillStyle(0x000000, 0.6);
-    this.hpBar.fillRect(16, L.fieldBottom + 14, bw, 32);
-    this.hpBar.fillStyle(0x5aa860, 1);
-    this.hpBar.fillRect(16, L.fieldBottom + 14, (bw * r.hp) / s.maxHp, 32);
-    this.hpText.setText(`体力 ${Math.ceil(r.hp)} / ${s.maxHp}`);
-    this.statText.setText(`攻撃 ${s.atk} ・ ${s.attackInterval.toFixed(2)}秒ごとに${s.projectiles}本 ・ 貫通${s.pierce} ・ 射程${s.range}m ・ 回復${s.regen.toFixed(1)}`);
-
-    for (const u of DATA.upgrades.upgrades) {
-      const b = this.upButtons.get(u.id)!;
-      const cost = upgradeCost(DATA, r, u.id);
-      b.title.setText(`${u.name}  Lv${r.runLv[u.id] ?? 0}`);
-      b.sub.setText(`${u.desc.replace('{v}', String(u.perLevel))}　小判 ${cost}`);
-      b.setEnabled(r.coins >= cost && !r.dead);
-    }
-    if (this.gateTimer && r.gate) {
-      const left = Math.max(0, Math.ceil(DATA.gates.autoPickSeconds - r.gate.waited));
-      this.gateTimer.setText(`${left}秒で左の門を自動で選びます`);
-    }
-    this.autoButton.sub.setText(this.autoBuy ? 'オン' : 'オフ');
-    this.autoButton.bg.setStrokeStyle(3, this.autoBuy ? 0xe8b84a : 0x8a6a40);
-  }
-
-  // ---------- 重ねる画面（結果・潜在） ----------
-
   private closeOverlay(): void {
     this.overlay?.destroy();
     this.overlay = null;
@@ -284,9 +186,9 @@ export class PlayScene extends Phaser.Scene {
 
   private openOverlay(): Phaser.GameObjects.Container {
     this.closeOverlay();
-    const c = this.add.container(0, 0);
+    const c = this.add.container(0, 0).setDepth(2000);
     // 下の画面を押せないように全体を覆う
-    c.add(this.add.rectangle(0, 0, W, H, 0x0a0810, 0.92).setOrigin(0).setInteractive());
+    c.add(this.add.rectangle(0, 0, W, H, 0x0a0810, 0.9).setOrigin(0).setInteractive());
     this.overlay = c;
     return c;
   }
@@ -298,54 +200,69 @@ export class PlayScene extends Phaser.Scene {
     return b;
   }
 
-  private showResult(gained: number, best: boolean): void {
+  private text(c: Phaser.GameObjects.Container, y: number, s: string, size: number, color = INK): void {
+    c.add(this.add.text(W / 2, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, align: 'center' }).setOrigin(0.5));
+  }
+
+  private showTitle(): void {
+    this.screen = 'title';
     const c = this.openOverlay();
-    const t = (y: number, s: string, size: number, color = INK) =>
-      c.add(this.add.text(W / 2, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, align: 'center' }).setOrigin(0.5));
-    t(300, '力尽きた……', 64);
-    t(400, `到達 ${Math.floor(this.run.distance)} m`, 48);
-    if (best) t(460, '最高記録 更新！', 32, GOLD);
-    t(530, `討ち取った妖怪 ${this.run.kills}　大妖 ${this.run.bossKills}`, 26, '#c8b890');
-    t(620, `魂玉 +${gained}`, 52, '#9fd8e8');
+    if (this.textures.exists('portrait')) {
+      const img = this.add.image(W / 2, 660, 'portrait').setOrigin(0.5, 1);
+      img.setScale(400 / img.height);
+      c.add(img);
+    }
+    this.text(c, 150, '鬼灯道中', 88);
+    this.text(c, 230, '妖怪の群れを手裏剣で払い、どこまで進めるか', 26, '#c8b890');
+    this.text(c, 710, `最高記録 ${Math.floor(this.save.bestDistance)} m`, 34);
+    this.text(c, 760, `魂玉 ${this.save.gems}`, 34, GEM);
+    this.overlayButton(c, 60, 830, W - 120, '出陣', '指で左右になぞって部隊を動かす', () => this.startRun());
+    this.overlayButton(c, 60, 950, W - 120, '潜在を磨く', '魂玉で永久に強くなる', () => this.showPotentials());
+  }
+
+  private showResult(): void {
+    const r = this.lastResult ?? { gained: 0, best: false };
+    const c = this.openOverlay();
+    this.text(c, 300, '部隊、全滅……', 64);
+    this.text(c, 400, `到達 ${Math.floor(this.run.distance)} m`, 52);
+    if (r.best) this.text(c, 460, '最高記録 更新！', 32, GOLD);
+    this.text(c, 530, `払った妖怪 ${this.run.kills}　大妖 ${this.run.bossKills}`, 28, '#c8b890');
+    this.text(c, 620, `魂玉 +${r.gained}`, 56, GEM);
     this.overlayButton(c, 60, 760, W - 120, '潜在を磨く', `魂玉 ${this.save.gems}`, () => this.showPotentials());
-    this.overlayButton(c, 60, 880, W - 120, '再び旅立つ', '0m から', () => this.restart());
+    this.overlayButton(c, 60, 880, W - 120, 'もう一度 出陣', '0m から', () => this.startRun());
   }
 
   private showPotentials(): void {
+    const from = this.screen;
     const c = this.openOverlay();
-    const title = this.add.text(W / 2, 90, '潜在', { fontFamily: FONT, fontSize: '56px', color: INK }).setOrigin(0.5);
-    const gem = this.add.text(W / 2, 160, '', { fontFamily: FONT, fontSize: '32px', color: '#9fd8e8' }).setOrigin(0.5);
-    c.add([title, gem]);
-    const rows: { update(): void }[] = [];
+    this.text(c, 90, '潜在', 60);
+    const gem = this.add.text(W / 2, 160, '', { fontFamily: FONT, fontSize: '32px', color: GEM }).setOrigin(0.5);
+    c.add(gem);
+    const rows: (() => void)[] = [];
     DATA.potentials.potentials.forEach((p, i) => {
-      const y = 220 + i * 136;
-      const label = this.add.text(40, y + 20, '', { fontFamily: FONT, fontSize: '32px', color: INK });
-      const desc = this.add.text(40, y + 64, '', { fontFamily: FONT, fontSize: '22px', color: '#c8b890' });
+      const y = 220 + i * 150;
+      const label = this.add.text(40, y + 22, '', { fontFamily: FONT, fontSize: '34px', color: INK });
+      const desc = this.add.text(40, y + 70, '', { fontFamily: FONT, fontSize: '22px', color: '#c8b890' });
       c.add([label, desc]);
-      const b = this.overlayButton(c, W - 260, y + 10, 220, '磨く', '', () => {
+      const b = this.overlayButton(c, W - 260, y + 14, 220, '磨く', '', () => {
         const res = buyPotential(DATA, this.save.potLv, this.save.gems, p.id);
         if (!res) return;
         this.save.potLv = res.potLv;
         this.save.gems = res.gems;
         writeSave(this.save);
-        rows.forEach((r) => r.update());
+        rows.forEach((r) => r());
       });
-      rows.push({
-        update: () => {
-          const lv = this.save.potLv[p.id] ?? 0;
-          const cost = potentialCost(DATA, this.save.potLv, p.id);
-          label.setText(`${p.name}  Lv${lv}`);
-          desc.setText(`${p.desc.replace('{v}', String(p.perLevel * lv))}（次 +${p.perLevel}）`);
-          b.sub.setText(cost === null ? '最大' : `魂玉 ${cost}`);
-          b.setEnabled(cost !== null && this.save.gems >= cost);
-          gem.setText(`魂玉 ${this.save.gems}`);
-        },
+      rows.push(() => {
+        const lv = this.save.potLv[p.id] ?? 0;
+        const cost = potentialCost(DATA, this.save.potLv, p.id);
+        label.setText(`${p.name}  Lv${lv}`);
+        desc.setText(`${p.desc.replace('{v}', String(p.perLevel * lv))}（次 +${p.perLevel}）`);
+        b.sub.setText(cost === null ? '最大' : `魂玉 ${cost}`);
+        b.setEnabled(cost !== null && this.save.gems >= cost);
+        gem.setText(`魂玉 ${this.save.gems}`);
       });
     });
-    rows.forEach((r) => r.update());
-    const dead = this.run.dead;
-    this.overlayButton(c, 60, H - 150, W - 120, dead ? '再び旅立つ' : '閉じる', dead ? '0m から' : '旅を続ける', () =>
-      dead ? this.restart() : this.closeOverlay(),
-    );
+    rows.forEach((r) => r());
+    this.overlayButton(c, 60, H - 150, W - 120, '戻る', '', () => (from === 'result' ? this.showResult() : this.showTitle()));
   }
 }

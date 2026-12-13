@@ -1,26 +1,22 @@
-import type heroJson from '../../data/hero.json';
+import type squadJson from '../../data/squad.json';
 import type enemiesJson from '../../data/enemies.json';
-import type upgradesJson from '../../data/upgrades.json';
-import type potentialsJson from '../../data/potentials.json';
 import type gatesJson from '../../data/gates.json';
+import type statuesJson from '../../data/statues.json';
+import type potentialsJson from '../../data/potentials.json';
 
-export type HeroData = typeof heroJson;
+export type SquadData = typeof squadJson;
 export type EnemiesData = typeof enemiesJson;
-export type UpgradesData = typeof upgradesJson;
-export type PotentialsData = typeof potentialsJson;
 export type GatesData = typeof gatesJson;
-export type GateOption = GatesData['options'][number];
+export type StatuesData = typeof statuesJson;
+export type PotentialsData = typeof potentialsJson;
 
 export interface GameData {
-  hero: HeroData;
+  squad: SquadData;
   enemies: EnemiesData;
-  upgrades: UpgradesData;
-  potentials: PotentialsData;
   gates: GatesData;
+  statues: StatuesData;
+  potentials: PotentialsData;
 }
 
 /** id → レベル */
 export type Levels = Record<string, number>;
-
-/** 鳥居の門で得た効果（stat → 合計値） */
-export type Buffs = Record<string, number>;

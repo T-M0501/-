@@ -22,8 +22,8 @@ describe('魂玉と潜在', () => {
   });
 
   it('最大レベルでは買えない', () => {
-    const def = DATA.potentials.potentials.find((p) => p.id === 'shingan')!;
-    expect(potentialCost(DATA, { shingan: def.maxLevel }, 'shingan')).toBeNull();
+    const def = DATA.potentials.potentials.find((p) => p.id === 'ninzu')!;
+    expect(potentialCost(DATA, { ninzu: def.maxLevel }, 'ninzu')).toBeNull();
   });
 });
 
