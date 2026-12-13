@@ -3,30 +3,44 @@
   "basePath": "../assets/hozuki/",
   "portrait": "hero_walk.png",
   "members": {
-    "shuriken": null,
+    "shuriken": "member_shuriken.png",
     "yumi": null,
     "hinawa": null,
     "ozutsu": null
   },
-  "memberHeight": 64,
+  "memberHeight": 72,
   "enemies": {
-    "kooni": null,
-    "kappa": null,
-    "hitotsume": null,
-    "tengu": null,
-    "rokurokubi": null
+    "kooni": "enemy_kooni.png",
+    "kappa": "enemy_kappa.png",
+    "hitotsume": "enemy_hitotsume.png",
+    "tengu": "enemy_tengu.png",
+    "rokurokubi": "enemy_rokurokubi.png"
   },
-  "enemyHeight": 54,
+  "enemyHeight": 64,
   "bosses": {
-    "aooni": null,
-    "nue": null,
-    "kyuubi": null
+    "aooni": "boss_aooni.png",
+    "nue": "boss_nue.png",
+    "kyuubi": "boss_kyuubi.png"
   },
   "bossHeight": 230,
-  "statue": null,
-  "statueAwake": null,
+  "statue": "statue.png",
+  "statueAwake": "statue_awake.png",
   "statueHeight": 200,
   "road": "road.jpg",
   "roadScale": 1.13,
-  "roadCenterPx": 512
+  "roadCenterPx": 512,
+  "motion": {
+    "_comment": "1枚絵を歩いているように見せる動き（跳ね・傾き・伸び縮み）",
+    "enemyStepMs": 180,
+    "enemyBobPx": 5,
+    "enemyTiltRad": 0.14,
+    "enemySquash": 0.06,
+    "memberStepMs": 140,
+    "memberBobPx": 3,
+    "memberTiltRad": 0.1,
+    "bossStepMs": 420,
+    "bossBobPx": 10,
+    "bossTiltRad": 0.06,
+    "bossSquash": 0.05
+  }
 }

@@ -34,7 +34,7 @@ export class FieldView {
   private road: Phaser.GameObjects.TileSprite | null = null;
   private memberPool: Phaser.GameObjects.Image[] = [];
   private enemyViews = new Map<number, Phaser.GameObjects.Image>();
-  private bossViews = new Map<number, { root: Phaser.GameObjects.Container; hp: Phaser.GameObjects.Text }>();
+  private bossViews = new Map<number, { root: Phaser.GameObjects.Container; body: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics; hp: Phaser.GameObjects.Text; scale: number }>();
   private bulletPool: Phaser.GameObjects.Image[] = [];
   private gateViews = new Map<number, GateView>();
   private statueViews = new Map<number, StatueView>();
@@ -156,9 +156,19 @@ export class FieldView {
     g.destroy();
   }
 
+  /** 武器ごとの侍の絵。まだ届いていない武器は、手裏剣の侍の絵で代用（それも無ければ図形） */
   private memberKey(weapon: number): string {
     const id = DATA.weapons.weapons[weapon].id;
-    return this.scene.textures.exists(`member_${id}`) ? `member_${id}` : `ph_member_${id}`;
+    if (this.scene.textures.exists(`member_${id}`)) return `member_${id}`;
+    if (this.scene.textures.exists('member_shuriken')) return 'member_shuriken';
+    return `ph_member_${id}`;
+  }
+
+  /** 1枚絵を歩いているように見せる：一歩ごとに跳ねて、左右に傾き、着地で少しつぶれる */
+  private walk(t: number, stepMs: number, phase: number): { bob: number; tilt: number; squash: number } {
+    const p = t / stepMs + phase;
+    const s = Math.sin(p * Math.PI);
+    return { bob: Math.abs(s), tilt: s >= 0 ? 1 : -1, squash: 1 - Math.abs(s) };
   }
 
   private bulletKey(weapon: number): string {
@@ -294,7 +304,12 @@ export class FieldView {
       if (v.image) {
         v.image.setPosition(x, y);
         const key = s.awake && this.scene.textures.exists('statueAwake') ? 'statueAwake' : 'statue';
-        if (v.image.texture.key !== key) v.image.setTexture(key);
+        if (v.image.texture.key !== key) {
+          v.image.setTexture(key);
+          v.image.setScale(ART.statueHeight / v.image.height);
+        }
+        // 目覚めた像は、ゆっくり脈打つように光る
+        if (s.awake) v.image.setScale((ART.statueHeight / v.image.height) * (1 + Math.sin(this.scene.time.now / 160) * 0.02));
       } else {
         // 台座と、上から見た仁王（石は灰色、目覚めると金色）
         v.g.fillStyle(0x3a3a40, 1);
@@ -328,19 +343,27 @@ export class FieldView {
     const f = formation(DATA, run.count);
     const key = this.memberKey(run.weapon);
     while (this.memberPool.length < f.length) {
-      this.memberPool.push(this.scene.add.image(0, 0, key).setDepth(600));
+      this.memberPool.push(this.scene.add.image(0, 0, key).setDepth(680));
     }
     for (const img of this.memberPool) {
-      if (img.texture.key === key) continue;
-      img.setTexture(key);
-      img.setScale(ART.memberHeight / img.height);
+      if (img.texture.key === key && img.getData('h') === ART.memberHeight) continue;
+      img.setTexture(key).setOrigin(0.5, 0.8);
+      img.setData('base', ART.memberHeight / img.height).setData('h', ART.memberHeight);
     }
+    const m = ART.motion;
+    const now = this.scene.time.now;
+    const marching = run.bossUid === null && !run.dead;
     this.memberPool.forEach((img, i) => {
       const o = f[i];
       img.setVisible(!!o);
       if (!o) return;
-      const bob = Math.sin(this.scene.time.now / 90 + i) * 2;
-      img.setPosition(this.sx(run.squadX + o.dx), this.sy(run.distance + o.dy, run.distance) + bob);
+      const base = img.getData('base') as number;
+      // 隣どうしで足並みを少しずらす
+      const w = this.walk(now, m.memberStepMs, (i % 2) * 0.5 + i * 0.13);
+      const k = marching ? 1 : 0.3;
+      img.setPosition(this.sx(run.squadX + o.dx), this.sy(run.distance + o.dy, run.distance) - w.bob * m.memberBobPx * k);
+      img.setRotation(w.tilt * m.memberTiltRad * k * 0.5);
+      img.setScale(base, base * (1 - w.squash * 0.04 * k));
     });
   }
 
@@ -356,11 +379,18 @@ export class FieldView {
       }
       let img = this.enemyViews.get(e.uid);
       if (!img) {
-        img = this.scene.add.image(0, 0, this.enemyKey(e.kind)).setDepth(500);
-        img.setScale(ART.enemyHeight / img.height);
+        img = this.scene.add.image(0, 0, this.enemyKey(e.kind)).setDepth(500).setOrigin(0.5, 0.8);
+        img.setData('base', ART.enemyHeight / img.height).setData('phase', (e.uid * 0.37) % 1);
         this.enemyViews.set(e.uid, img);
       }
-      img.setPosition(x, y);
+      const m = ART.motion;
+      const base = img.getData('base') as number;
+      // 速い妖怪ほど、せかせか歩く
+      const w = this.walk(this.scene.time.now * (e.speed / DATA.enemies.base.speed), m.enemyStepMs, img.getData('phase') as number);
+      img.setPosition(x, y - w.bob * m.enemyBobPx);
+      img.setRotation(w.tilt * m.enemyTiltRad * w.bob);
+      img.setScale(base * (1 + w.squash * m.enemySquash * 0.5), base * (1 - w.squash * m.enemySquash));
+      img.setDepth(500 + y / 10);
     }
     for (const [uid, img] of this.enemyViews) {
       if (live.has(uid)) continue;
@@ -377,12 +407,18 @@ export class FieldView {
   private drawBoss(e: Enemy, x: number, y: number): void {
     let v = this.bossViews.get(e.uid);
     if (!v) {
-      const root = this.scene.add.container(0, 0).setDepth(550);
+      const root = this.scene.add.container(0, 0).setDepth(650);
       const key = `enemy_${e.kind}`;
+      let body: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
+      let top = DATA.enemies.bossRadius * PPM;
+      let scale = 1;
       if (this.scene.textures.exists(key)) {
-        const img = this.scene.add.image(0, 0, key);
-        img.setScale(ART.bossHeight / img.height);
+        const img = this.scene.add.image(0, 0, key).setOrigin(0.5, 0.75);
+        scale = ART.bossHeight / img.height;
+        img.setScale(scale);
         root.add(img);
+        body = img;
+        top = ART.bossHeight * 0.75;
       } else {
         const r = DATA.enemies.bossRadius * PPM;
         const g = this.scene.add.graphics();
@@ -395,14 +431,21 @@ export class FieldView {
         g.fillTriangle(r * 0.6, -r * 0.6, r * 0.3, -r * 0.75, r * 0.7, -r * 1.2);
         const glyph = this.scene.add.text(0, 0, e.glyph, { fontFamily: FONT, fontSize: `${Math.round(r)}px`, color: '#1a1010', fontStyle: 'bold' }).setOrigin(0.5);
         root.add([g, glyph]);
+        body = g;
       }
-      const name = this.scene.add.text(0, -DATA.enemies.bossRadius * PPM - 70, e.name, { fontFamily: FONT, fontSize: '30px', color: INK, stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
-      const hp = this.scene.add.text(0, -DATA.enemies.bossRadius * PPM - 30, '', { fontFamily: FONT, fontSize: '40px', color: '#ffffff', fontStyle: 'bold', backgroundColor: '#b8382f', padding: { x: 10, y: 2 } }).setOrigin(0.5);
+      const name = this.scene.add.text(0, -top - 70, e.name, { fontFamily: FONT, fontSize: '30px', color: INK, stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
+      const hp = this.scene.add.text(0, -top - 30, '', { fontFamily: FONT, fontSize: '40px', color: '#ffffff', fontStyle: 'bold', backgroundColor: '#b8382f', padding: { x: 10, y: 2 } }).setOrigin(0.5);
       root.add([name, hp]);
-      v = { root, hp };
+      v = { root, body, hp, scale };
       this.bossViews.set(e.uid, v);
     }
+    // ずしん、ずしんと重く歩く
+    const m = ART.motion;
+    const w = this.walk(this.scene.time.now, m.bossStepMs, 0);
     v.root.setPosition(x, y);
+    v.body.setY(-w.bob * m.bossBobPx);
+    v.body.setRotation(w.tilt * m.bossTiltRad * w.bob);
+    v.body.setScale(v.scale * (1 + w.squash * m.bossSquash * 0.5), v.scale * (1 - w.squash * m.bossSquash));
     v.hp.setText(String(Math.ceil(Math.max(0, e.hp))));
   }
 
