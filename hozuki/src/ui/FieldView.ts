@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import L from '../../data/layout.json';
 import ART from '../../data/art.json';
 import { DATA } from '../data';
-import { formation, type Enemy, type GateSide, type RunEvent, type RunState } from '../systems/run';
+import { formation, isUnlocked, type Enemy, type GateSide, type RunEvent, type RunState } from '../systems/run';
 
 const W = L.gameWidth;
 const H = L.gameHeight;
@@ -66,18 +66,58 @@ export class FieldView {
   private makeTextures(): void {
     const tex = this.scene.textures;
     const g = this.scene.make.graphics({}, false);
-    if (!tex.exists('ph_member')) {
-      // 上から見た笠の侍
+    for (const w of DATA.weapons.weapons) {
+      const key = `ph_member_${w.id}`;
+      if (tex.exists(key)) continue;
+      // 上から見た笠の侍と、持っている武器
       g.clear();
       g.fillStyle(0x6a2a2a, 1);
-      g.fillEllipse(32, 40, 46, 26); // 肩
+      g.fillEllipse(32, 44, 46, 26); // 肩
+      if (w.id === 'yumi') {
+        g.lineStyle(4, 0x8a5a2a, 1);
+        g.beginPath();
+        g.arc(32, 22, 22, Math.PI * 1.15, Math.PI * 1.85);
+        g.strokePath();
+      } else if (w.id === 'hinawa') {
+        g.fillStyle(0x3a2a1a, 1);
+        g.fillRect(44, 2, 6, 36);
+      } else if (w.id === 'ozutsu') {
+        g.fillStyle(0x2a2a2a, 1);
+        g.fillRect(40, 0, 14, 34);
+      }
       g.fillStyle(0xc8a860, 1);
-      g.fillCircle(32, 30, 20); // 笠
+      g.fillCircle(32, 34, 20); // 笠
       g.lineStyle(3, 0x3a2a10, 1);
-      g.strokeCircle(32, 30, 20);
-      g.lineBetween(32, 10, 32, 50);
-      g.lineBetween(12, 30, 52, 30);
-      g.generateTexture('ph_member', 64, 64);
+      g.strokeCircle(32, 34, 20);
+      g.lineBetween(32, 14, 32, 54);
+      g.lineBetween(12, 34, 52, 34);
+      g.generateTexture(key, 64, 64);
+    }
+    if (!tex.exists('ph_bullet_yumi')) {
+      g.clear();
+      g.lineStyle(3, 0xe8dcc0, 1);
+      g.lineBetween(6, 6, 6, 34);
+      g.fillStyle(0xdfe6ee, 1);
+      g.fillTriangle(1, 8, 11, 8, 6, 0);
+      g.fillStyle(0xc8443a, 1);
+      g.fillTriangle(2, 34, 10, 34, 6, 28);
+      g.generateTexture('ph_bullet_yumi', 12, 36);
+    }
+    if (!tex.exists('ph_bullet_hinawa')) {
+      g.clear();
+      g.fillStyle(0xffe080, 0.5);
+      g.fillEllipse(6, 12, 10, 22);
+      g.fillStyle(0x333333, 1);
+      g.fillCircle(6, 6, 4);
+      g.generateTexture('ph_bullet_hinawa', 12, 24);
+    }
+    if (!tex.exists('ph_bullet_ozutsu')) {
+      g.clear();
+      g.fillStyle(0xff9040, 0.5);
+      g.fillCircle(14, 14, 14);
+      g.fillStyle(0x222222, 1);
+      g.fillCircle(14, 14, 9);
+      g.generateTexture('ph_bullet_ozutsu', 28, 28);
     }
     for (const k of DATA.enemies.kinds) {
       const key = `ph_enemy_${k.id}`;
@@ -109,8 +149,14 @@ export class FieldView {
     g.destroy();
   }
 
-  private memberKey(): string {
-    return this.scene.textures.exists('member') ? 'member' : 'ph_member';
+  private memberKey(weapon: number): string {
+    const id = DATA.weapons.weapons[weapon].id;
+    return this.scene.textures.exists(`member_${id}`) ? `member_${id}` : `ph_member_${id}`;
+  }
+
+  private bulletKey(weapon: number): string {
+    const id = DATA.weapons.weapons[weapon].id;
+    return id === 'shuriken' ? 'ph_shuriken' : `ph_bullet_${id}`;
   }
 
   private enemyKey(kind: string): string {
@@ -161,10 +207,15 @@ export class FieldView {
   // ---------- 門 ----------
 
   private gateColor(s: GateSide): number {
+    if (s.op === 'weapon') return isUnlocked(s) ? 0xe8b84a : 0x8a6a2a;
     return s.op === 'mul' || s.value > 0 ? 0x3a78c8 : 0xc83a3a;
   }
 
   private gateLabel(s: GateSide): string {
+    if (s.op === 'weapon') {
+      const name = DATA.weapons.weapons[s.value].name;
+      return isUnlocked(s) ? name : `${name}\nあと${(s.need ?? 0) - s.hits}`;
+    }
     if (s.op === 'mul') return `×${s.value}`;
     return s.value > 0 ? `+${s.value}` : `${s.value}`;
   }
@@ -177,7 +228,7 @@ export class FieldView {
       live.add(gate.uid);
       let v = this.gateViews.get(gate.uid);
       if (!v) {
-        const style = { fontFamily: FONT, fontSize: '52px', color: '#ffffff', fontStyle: 'bold', stroke: '#000', strokeThickness: 6 };
+        const style = { fontFamily: FONT, fontSize: '46px', color: '#ffffff', fontStyle: 'bold', stroke: '#000', strokeThickness: 6, align: 'center', lineSpacing: -8 };
         v = {
           bg: this.scene.add.graphics().setDepth(300),
           left: this.scene.add.text(0, 0, '', style).setOrigin(0.5).setDepth(301),
@@ -264,11 +315,14 @@ export class FieldView {
 
   private drawMembers(run: RunState): void {
     const f = formation(DATA, run.count);
-    const key = this.memberKey();
+    const key = this.memberKey(run.weapon);
     while (this.memberPool.length < f.length) {
-      const img = this.scene.add.image(0, 0, key).setDepth(600);
+      this.memberPool.push(this.scene.add.image(0, 0, key).setDepth(600));
+    }
+    for (const img of this.memberPool) {
+      if (img.texture.key === key) continue;
+      img.setTexture(key);
       img.setScale(ART.memberHeight / img.height);
-      this.memberPool.push(img);
     }
     this.memberPool.forEach((img, i) => {
       const o = f[i];
@@ -349,7 +403,10 @@ export class FieldView {
     this.bulletPool.forEach((img, i) => {
       const b = run.bullets[i];
       img.setVisible(!!b);
-      if (b) img.setPosition(this.sx(b.x), this.sy(b.y, run.distance)).setRotation(rot);
+      if (!b) return;
+      const key = this.bulletKey(b.weapon);
+      if (img.texture.key !== key) img.setTexture(key);
+      img.setPosition(this.sx(b.x), this.sy(b.y, run.distance)).setRotation(key === 'ph_shuriken' ? rot : 0);
     });
   }
 
@@ -392,6 +449,15 @@ export class FieldView {
           this.floatText(this.sx(run.squadX), L.squadScreenY - 90, `${diff >= 0 ? '+' : ''}${diff}人`, color, 44, true);
           break;
         }
+        case 'weaponChange':
+          this.floatText(W / 2, L.squadScreenY - 150, `${DATA.weapons.weapons[e.weapon].name}に持ち替え！`, GOLD, 48, true);
+          break;
+        case 'weaponLocked':
+          this.floatText(W / 2, L.squadScreenY - 150, '門が開いていない…', '#c8b890', 36, true);
+          break;
+        case 'gateUnlocked':
+          this.floatText(W / 2, H * 0.4, '開門！', GOLD, 44, true);
+          break;
         case 'memberLost':
           this.floatText(this.sx(e.x), this.sy(e.y, run.distance) - 20, '×', '#ff6a5a', 30);
           break;

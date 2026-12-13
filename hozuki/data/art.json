@@ -2,11 +2,26 @@
   "_comment": "絵のファイル（public/assets/hozuki/ に置く）。null のものは図形の仮の絵で表示する。高さは画面上のpx",
   "basePath": "../assets/hozuki/",
   "portrait": "hero_walk.png",
-  "member": null,
+  "members": {
+    "shuriken": null,
+    "yumi": null,
+    "hinawa": null,
+    "ozutsu": null
+  },
   "memberHeight": 64,
-  "enemies": { "kooni": null, "kappa": null, "hitotsume": null, "tengu": null, "rokurokubi": null },
+  "enemies": {
+    "kooni": null,
+    "kappa": null,
+    "hitotsume": null,
+    "tengu": null,
+    "rokurokubi": null
+  },
   "enemyHeight": 54,
-  "bosses": { "aooni": null, "nue": null, "kyuubi": null },
+  "bosses": {
+    "aooni": null,
+    "nue": null,
+    "kyuubi": null
+  },
   "bossHeight": 230,
   "statue": null,
   "statueAwake": null,

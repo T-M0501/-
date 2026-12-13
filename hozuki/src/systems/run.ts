@@ -1,11 +1,11 @@
 import { weightedPick, type Rng } from './rng';
-import { squadStats, type SquadStats } from './stats';
+import { squadStats, weaponStats, type SquadStats } from './stats';
 import type { GameData, Levels } from './types';
 
 /**
  * 道中のしくみ（上から見た1本の道。奥＝y が大きい方）
  * - 侍の部隊は自動で奥へ進む。プレイヤーは左右に動かすだけ
- * - 部隊の侍は全員、まっすぐ奥へ手裏剣を投げ続ける
+ * - 部隊の侍は全員、まっすぐ奥へ撃ち続ける（武器は手裏剣 → 弓 → 火縄銃 → 大筒。武器の門で変わる）
  * - 妖怪の群れが奥から押し寄せる。侍に触れると、その侍と相打ちで消える
  * - 道の左右に並ぶ門をくぐると、部隊の人数が増減する（門を撃つと数が良くなる）
  * - 道の端の仁王像に手裏剣を当てて目覚めさせると、妖怪を撃ってくれる
@@ -33,18 +33,27 @@ export interface Enemy {
 
 export interface Bullet {
   uid: number;
+  /** 撃った武器の番号（見た目用） */
+  weapon: number;
   x: number;
   y: number;
   maxY: number;
   damage: number;
+  /** あと何体貫けるか（0なら次に当たった妖怪で消える） */
+  pierceLeft: number;
+  splash: number;
+  hit: number[];
 }
 
-export type GateOp = 'add' | 'mul';
+/** add：+N/-N人、mul：×N人、weapon：武器が value 番に変わる（need 発当てて解放してから） */
+export type GateOp = 'add' | 'mul' | 'weapon';
 
 export interface GateSide {
   op: GateOp;
   value: number;
   hits: number;
+  /** 武器の門を開けるのに必要な数 */
+  need?: number;
 }
 
 /** 道の左右に並ぶ門の組。left は x<0、right は x>=0 */
@@ -71,6 +80,8 @@ export interface RunState {
   /** 指（キー）で動かしたい位置。部隊はここへ向かって動く */
   targetX: number;
   count: number;
+  /** いまの武器の番号（data/weapons.json の順） */
+  weapon: number;
   enemies: Enemy[];
   bullets: Bullet[];
   gates: GatePair[];
@@ -91,6 +102,9 @@ export type RunEvent =
   | { type: 'kill'; enemy: Enemy }
   | { type: 'memberLost'; x: number; y: number }
   | { type: 'gatePassed'; side: GateSide; before: number; after: number }
+  | { type: 'weaponChange'; weapon: number }
+  | { type: 'weaponLocked' }
+  | { type: 'gateUnlocked'; side: GateSide }
   | { type: 'statueWake'; statue: Statue }
   | { type: 'statueShot'; statue: Statue; target: Enemy }
   | { type: 'bossAppear'; enemy: Enemy }
@@ -103,6 +117,7 @@ export function newRun(data: GameData, potLv: Levels): RunState {
     squadX: 0,
     targetX: 0,
     count: squadStats(data, potLv).startCount,
+    weapon: 0,
     enemies: [],
     bullets: [],
     gates: [],
@@ -149,11 +164,16 @@ export function members(data: GameData, state: RunState): { x: number; y: number
 // ---------- 門 ----------
 
 export function applyGate(count: number, side: GateSide): number {
+  if (side.op === 'weapon') return count;
   return side.op === 'mul' ? count * side.value : count + side.value;
 }
 
-function isGood(s: GateSide): boolean {
-  return s.op === 'mul' || s.value > 0;
+export function isGoodGate(s: GateSide): boolean {
+  return s.op !== 'add' || s.value > 0;
+}
+
+export function isUnlocked(s: GateSide): boolean {
+  return s.op !== 'weapon' || s.hits >= (s.need ?? 0);
 }
 
 export function rollGateSide(data: GameData, rng: Rng): GateSide {
@@ -163,14 +183,29 @@ export function rollGateSide(data: GameData, rng: Rng): GateSide {
   return { op: k.op as GateOp, value: rng.int(k.min, k.max), hits: 0 };
 }
 
-/** 門の組を作る。少なくとも片方は良い門にする */
-export function rollGatePair(data: GameData, rng: Rng, y: number, uid: number): GatePair {
+/**
+ * 門の組を作る。少なくとも片方は良い門にする。
+ * まだ上の武器があれば、ときどき片方を「次の武器の門」にする
+ */
+export function rollGatePair(data: GameData, rng: Rng, y: number, uid: number, weapon = 0): GatePair {
   let left = rollGateSide(data, rng);
   let right = rollGateSide(data, rng);
-  if (!isGood(left) && !isGood(right)) {
+  if (!isGoodGate(left) && !isGoodGate(right)) {
     const good: GateSide = { op: 'add', value: rng.int(1, 3), hits: 0 };
     if (rng.chance(0.5)) left = good;
     else right = good;
+  }
+  const next = weapon + 1;
+  if (next < data.weapons.weapons.length && rng.chance(data.weapons.gate.chance)) {
+    const w: GateSide = { op: 'weapon', value: next, hits: 0, need: data.weapons.gate.hitsToUnlock[next] ?? 0 };
+    // 武器の門と、人数の良い門が並ぶようにする
+    if (rng.chance(0.5)) {
+      left = w;
+      if (!isGoodGate(right)) right = { op: 'add', value: rng.int(1, 3), hits: 0 };
+    } else {
+      right = w;
+      if (!isGoodGate(left)) left = { op: 'add', value: rng.int(1, 3), hits: 0 };
+    }
   }
   return { uid, y, left, right, passed: false };
 }
@@ -178,6 +213,7 @@ export function rollGatePair(data: GameData, rng: Rng, y: number, uid: number): 
 /** 門に手裏剣が当たった。hitsPerStep 発ごとに数が1つ良くなる（×の門は4倍当てる） */
 export function hitGate(data: GameData, side: GateSide): void {
   side.hits += 1;
+  if (side.op === 'weapon') return; // 武器の門は、数を貯めると開く
   const per = side.op === 'mul' ? data.gates.hitsPerStep * 4 : data.gates.hitsPerStep;
   if (side.hits % per !== 0) return;
   const cap = side.op === 'mul' ? data.gates.maxValue.mul : data.gates.maxValue.add;
@@ -282,6 +318,13 @@ export function step(state: RunState, dt: number, data: GameData, potLv: Levels,
     const before = state.count;
     state.count = Math.max(0, Math.min(q.maxCount, applyGate(state.count, side)));
     ev.push({ type: 'gatePassed', side, before, after: state.count });
+    if (side.op === 'weapon') {
+      if (!isUnlocked(side)) ev.push({ type: 'weaponLocked' });
+      else if (side.value > state.weapon) {
+        state.weapon = side.value;
+        ev.push({ type: 'weaponChange', weapon: state.weapon });
+      }
+    }
   }
   if (state.count <= 0) return die(state, ev);
 
@@ -295,7 +338,7 @@ export function step(state: RunState, dt: number, data: GameData, potLv: Levels,
     ev.push({ type: 'bossAppear', enemy: boss });
   }
   while (state.nextGateAt - state.distance <= ahead) {
-    if (!nearBoss(state.nextGateAt)) state.gates.push(rollGatePair(data, rng, state.nextGateAt, state.nextUid++));
+    if (!nearBoss(state.nextGateAt)) state.gates.push(rollGatePair(data, rng, state.nextGateAt, state.nextUid++, state.weapon));
     state.nextGateAt += data.gates.every;
   }
   while (state.nextStatueAt - state.distance <= ahead) {
@@ -338,13 +381,25 @@ export function step(state: RunState, dt: number, data: GameData, potLv: Levels,
     if (state.count <= 0) return die(state, ev);
   }
 
-  // 7. 手裏剣を投げる（全員、まっすぐ奥へ）
+  // 7. 撃つ（全員、まっすぐ奥へ）
+  const w = data.weapons.weapons[state.weapon];
+  const ws = weaponStats(data, s, state.weapon);
   state.cooldown -= dt;
   if (state.cooldown <= 0) {
-    state.cooldown += s.attackInterval;
+    state.cooldown += ws.interval;
     for (const m of mem) {
       if (state.bullets.length >= q.maxBullets) break;
-      state.bullets.push({ uid: state.nextUid++, x: m.x, y: m.y + q.radius, maxY: state.distance + q.range, damage: s.atk });
+      state.bullets.push({
+        uid: state.nextUid++,
+        weapon: state.weapon,
+        x: m.x,
+        y: m.y + q.radius,
+        maxY: state.distance + q.range,
+        damage: ws.damage,
+        pierceLeft: w.pierce,
+        splash: w.splash,
+        hit: [],
+      });
     }
   }
 
@@ -370,51 +425,77 @@ export function step(state: RunState, dt: number, data: GameData, potLv: Levels,
     ev.push({ type: 'statueShot', statue: st, target: best });
   }
 
-  // 9. 手裏剣が飛ぶ。通り道でいちばん手前のもの（妖怪・門・仁王像）に当たる
+  // 9. 弾が飛ぶ。通り道で手前のものから当たる。
+  //    門・仁王像に当たると消える。妖怪は貫通の数だけ貫ける。大筒は当たった所のまわりにも効く
   const gateH = data.gates.height / 2;
   const stW = data.statues.width / 2;
   for (const b of state.bullets) {
     const y0 = b.y;
-    const y1 = b.y + q.bulletSpeed * dt;
+    const y1 = b.y + w.bulletSpeed * dt;
     b.y = y1;
-    let hitY = Infinity;
-    let hit: (() => void) | null = null;
+    type Hit = { y: number; apply: () => boolean }; // apply が true を返したら弾は消える
+    const hits: Hit[] = [];
     for (const e of state.enemies) {
-      if (e.hp <= 0 || Math.abs(e.x - b.x) > e.radius + 0.08) continue;
+      if (e.hp <= 0 || b.hit.includes(e.uid) || Math.abs(e.x - b.x) > e.radius + 0.08) continue;
       const ey = e.y - e.radius;
-      if (ey >= y0 - e.radius * 2 && ey <= y1 && ey < hitY) {
-        hitY = ey;
-        hit = () => {
-          e.hp -= b.damage;
-        };
+      if (ey >= y0 - e.radius * 2 && ey <= y1) {
+        hits.push({
+          y: ey,
+          apply: () => {
+            if (e.hp <= 0) return false;
+            b.hit.push(e.uid);
+            e.hp -= b.damage;
+            if (b.splash > 0) {
+              for (const o of state.enemies) {
+                if (o === e || o.hp <= 0) continue;
+                if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 <= b.splash ** 2) o.hp -= b.damage * 0.6;
+              }
+            }
+            b.pierceLeft -= 1;
+            return b.pierceLeft < 0;
+          },
+        });
       }
     }
     for (const g of state.gates) {
       if (g.passed) continue;
       const gy = g.y - gateH;
-      if (gy >= y0 && gy <= y1 && gy < hitY) {
+      if (gy >= y0 && gy <= y1) {
         const side = b.x < 0 ? g.left : g.right;
-        hitY = gy;
-        hit = () => hitGate(data, side);
+        hits.push({
+          y: gy,
+          apply: () => {
+            const was = isUnlocked(side);
+            hitGate(data, side);
+            if (!was && isUnlocked(side)) ev.push({ type: 'gateUnlocked', side });
+            return true;
+          },
+        });
       }
     }
     for (const st of state.statues) {
       if (st.awake || Math.abs(b.x - st.side * data.statues.x) > stW) continue;
       const sy = st.y - stW;
-      if (sy >= y0 && sy <= y1 && sy < hitY) {
-        hitY = sy;
-        hit = () => {
-          st.hits += 1;
-          if (st.hits >= data.statues.hitsToWake) {
-            st.awake = true;
-            ev.push({ type: 'statueWake', statue: st });
-          }
-        };
+      if (sy >= y0 && sy <= y1) {
+        hits.push({
+          y: sy,
+          apply: () => {
+            st.hits += 1;
+            if (!st.awake && st.hits >= data.statues.hitsToWake) {
+              st.awake = true;
+              ev.push({ type: 'statueWake', statue: st });
+            }
+            return true;
+          },
+        });
       }
     }
-    if (hit) {
-      hit();
-      b.y = Infinity; // 当たった手裏剣は消す
+    hits.sort((a, c) => a.y - c.y);
+    for (const h of hits) {
+      if (h.apply()) {
+        b.y = Infinity; // 消えた弾
+        break;
+      }
     }
   }
   state.bullets = state.bullets.filter((b) => b.y <= b.maxY);

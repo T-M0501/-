@@ -7,10 +7,7 @@
   "radius": 0.3,
   "advanceSpeed": 2.2,
   "moveSpeed": 9,
-  "attackInterval": 0.45,
   "minAttackInterval": 0.12,
-  "atk": 1,
-  "bulletSpeed": 22,
   "range": 15,
   "maxBullets": 160
 }

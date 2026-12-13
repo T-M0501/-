@@ -3,7 +3,7 @@
   "firstAt": 8,
   "every": 25,
   "height": 0.8,
-  "hitsPerStep": 4,
+  "hitsPerStep": 8,
   "maxValue": {
     "add": 20,
     "mul": 4
