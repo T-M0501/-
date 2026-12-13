@@ -4,11 +4,18 @@
   "portrait": "hero_walk.png",
   "members": {
     "shuriken": "member_shuriken.png",
-    "yumi": null,
-    "hinawa": null,
-    "ozutsu": null
+    "yumi": "member_yumi.png",
+    "hinawa": "member_hinawa.png",
+    "ozutsu": "member_ozutsu.png"
   },
   "memberHeight": 72,
+  "memberScale": {
+    "_comment": "武器を高く掲げた絵は、体が同じ大きさに見えるよう少し大きく出す",
+    "shuriken": 1,
+    "yumi": 1.13,
+    "hinawa": 1.05,
+    "ozutsu": 1
+  },
   "enemies": {
     "kooni": "enemy_kooni.png",
     "kappa": "enemy_kappa.png",
