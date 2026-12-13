@@ -1,0 +1,11 @@
+{
+  "gameWidth": 720,
+  "gameHeight": 1280,
+  "headerHeight": 150,
+  "pxPerMeter": 60,
+  "squadScreenY": 1060,
+  "dragSensitivity": 1.0,
+  "buttonHeight": 96,
+  "maxFloatTexts": 20,
+  "font": "\"Hiragino Mincho ProN\", \"Yu Mincho\", \"Noto Serif JP\", serif"
+}

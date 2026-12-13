@@ -1,0 +1,51 @@
+{
+  "_comment": "武器。旅の始めは最初の武器。道の『武器の門』を撃って解放し、くぐると次の武器に変わる（倒れたら最初に戻る）。damage は1発の強さ、interval は投げる間隔（秒）、pierce は貫く数、splash は当たった所のまわりにも効く半径（m）",
+  "weapons": [
+    {
+      "id": "shuriken",
+      "name": "手裏剣",
+      "damage": 1,
+      "interval": 0.45,
+      "bulletSpeed": 22,
+      "pierce": 0,
+      "splash": 0
+    },
+    {
+      "id": "yumi",
+      "name": "弓",
+      "damage": 2.5,
+      "interval": 0.6,
+      "bulletSpeed": 28,
+      "pierce": 1,
+      "splash": 0
+    },
+    {
+      "id": "hinawa",
+      "name": "火縄銃",
+      "damage": 6,
+      "interval": 0.9,
+      "bulletSpeed": 36,
+      "pierce": 3,
+      "splash": 0
+    },
+    {
+      "id": "ozutsu",
+      "name": "大筒",
+      "damage": 9,
+      "interval": 1.3,
+      "bulletSpeed": 20,
+      "pierce": 0,
+      "splash": 1.3
+    }
+  ],
+  "gate": {
+    "chance": 0.35,
+    "hitsToUnlock": [
+      0,
+      20,
+      45,
+      80
+    ],
+    "_hitsNote": "hitsToUnlock[i] は i 番目の武器の門を開けるのに必要な数"
+  }
+}

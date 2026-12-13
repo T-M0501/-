@@ -1,0 +1,13 @@
+{
+  "_comment": "侍の部隊。人数が増えると並んで一斉に手裏剣を投げる。位置の単位はm（道の幅の中心が x=0）",
+  "startCount": 1,
+  "maxCount": 40,
+  "rowWidth": 6,
+  "spacing": 0.7,
+  "radius": 0.3,
+  "advanceSpeed": 2.2,
+  "moveSpeed": 9,
+  "minAttackInterval": 0.12,
+  "range": 15,
+  "maxBullets": 160
+}
