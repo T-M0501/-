@@ -26,6 +26,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # コンベア開拓団（conveyor/）はビルド不要。そのままの形で公開フォルダにコピーする
+      - name: Copy conveyor (no build)
+        run: |
+          mkdir -p dist/conveyor
+          cp -r conveyor/index.html conveyor/manifest.webmanifest conveyor/sw.js conveyor/css conveyor/js conveyor/assets dist/conveyor/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

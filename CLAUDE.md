@@ -65,6 +65,7 @@
 
 > `slot-defenders/` はROOTFALLとは別の企画（スロット×放置タワーディフェンス）。そのフォルダの作業では `slot-defenders/CLAUDE.md` に従う。
 > `hozuki/` も別の企画（和風の群れ撃ちシューター）。そのフォルダの作業では `hozuki/CLAUDE.md` に従う。
+> `conveyor/` も別の企画（工業系の自動化ゲーム、ビルド不要）。そのフォルダの作業では `conveyor/CLAUDE.md` に従う。
 
 ## 4. 開発ルール（必ず守る）
 

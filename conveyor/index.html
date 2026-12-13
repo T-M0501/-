@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14171c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="コンベア開拓団">
+<meta name="description" content="掘って、なぞって、運んで、街を支える工場づくりゲーム">
+<title>コンベア開拓団</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div class="row">
+      <div class="stat"><small>資金</small><b id="coins">50</b></div>
+      <div class="stat"><small>スコア</small><b id="score">0</b></div>
+      <div class="stat"><small id="lvl">経過時間 需要Lv1</small><b id="time">0:00</b></div>
+      <button class="icbtn" id="pauseBtn" aria-label="一時停止">Ⅱ</button>
+    </div>
+    <div class="row">
+      <div id="gaugeWrap"><div id="gaugeFill"></div><div id="gaugeText">街への供給 100%</div></div>
+      <div id="order"><canvas id="orderIc" width="48" height="48"></canvas><span id="orderName">-</span><span class="x2">×2</span><span class="ot" id="orderT"></span></div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hint"></div>
+    <div id="toast"></div>
+  </div>
+
+  <div id="bar">
+    <button class="tool" data-tool="belt"><canvas width="56" height="56"></canvas><span>コンベア</span><span class="cost">1</span></button>
+    <button class="tool" data-tool="drill"><canvas width="56" height="56"></canvas><span>採掘機</span><span class="cost">10</span></button>
+    <button class="tool" data-tool="furnace"><canvas width="56" height="56"></canvas><span>精錬炉</span><span class="cost">15</span></button>
+    <button class="tool" data-tool="asm"><canvas width="56" height="56"></canvas><span>組立機</span><span class="cost">30</span></button>
+    <button class="tool" data-tool="del"><span class="big del">✕</span><span>撤去</span><span class="cost gray">半額戻る</span></button>
+    <button class="tool" id="rotBtn"><span class="big" id="rotArrow">→</span><span>向き</span><span class="cost gray">押して回転</span></button>
+  </div>
+
+  <!-- スタート画面 -->
+  <div class="ov start" id="startOv">
+    <img class="bg" data-img="title_bg" alt="">
+    <div class="card">
+      <img class="logo" data-img="title_logo" alt="コンベア開拓団">
+      <div class="title" data-fallback="title_logo">コンベア開拓団</div>
+      <div class="sub">掘って、なぞって、運んで、街を支えろ</div>
+      <div class="guide">
+        <img class="mascot" data-img="mascot" alt="">
+        <canvas class="mascot" data-fallback="mascot" width="256" height="256"></canvas>
+        <ol class="how">
+          <li><span class="y">採掘機</span>を鉱床に置く（青灰＝鉄、茶＝銅）</li>
+          <li><span class="y">コンベア</span>は指でなぞって引く。中央の<span class="y">出荷所</span>まで運ぶ</li>
+          <li><span class="y">精錬炉</span>：鉱石→鉄板/銅線。<span class="y">組立機</span>：鉄板＋銅線→回路</li>
+          <li>置いた物をタップで回転。黄色い▲が出口</li>
+          <li>街への供給ゲージが0で終了。高級品ほど大きく回復</li>
+        </ol>
+      </div>
+      <div class="best" id="bestStart">ハイスコア 0</div>
+      <button class="bigbtn" id="startBtn">スタート</button>
+      <div class="note">音はタップしたあとから鳴ります（マナーモードだと鳴らないことがあります）</div>
+    </div>
+  </div>
+
+  <!-- 一時停止 -->
+  <div class="ov hide" id="pauseOv">
+    <div class="card">
+      <div class="title small">一時停止</div>
+      <button class="bigbtn" id="resumeBtn">再開</button>
+      <button class="subbtn" id="soundBtn">音：ON</button>
+      <button class="subbtn" id="restartBtn">最初からやり直す</button>
+      <button class="subbtn" id="toTitleBtn">タイトルへ</button>
+    </div>
+  </div>
+
+  <!-- ゲームオーバー -->
+  <div class="ov hide" id="overOv">
+    <div class="card">
+      <div class="title small">供給ストップ！</div>
+      <div class="sub">街への供給が途絶えました</div>
+      <div class="lbl">スコア</div>
+      <div class="score" id="finalScore">0</div>
+      <div id="newRec"></div>
+      <div class="res">
+        <div><span class="lbl">持ちこたえた時間</span><b id="finalTime">0:00</b></div>
+        <div><span class="lbl">ハイスコア</span><b id="finalBest">0</b></div>
+      </div>
+      <button class="bigbtn" id="retryBtn">もう一度</button>
+      <button class="subbtn" id="overTitleBtn">タイトルへ</button>
+    </div>
+  </div>
+</div>
+<div id="rotate">📱 縦向きにして遊んでください</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

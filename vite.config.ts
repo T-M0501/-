@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['tests/**/*.test.ts', 'slot-defenders/tests/**/*.test.ts', 'hozuki/tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'slot-defenders/tests/**/*.test.ts', 'hozuki/tests/**/*.test.ts', 'conveyor/tests/**/*.test.js'],
     environment: 'node',
   },
 });
