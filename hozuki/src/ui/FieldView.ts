@@ -345,10 +345,12 @@ export class FieldView {
     while (this.memberPool.length < f.length) {
       this.memberPool.push(this.scene.add.image(0, 0, key).setDepth(680));
     }
+    const wid = DATA.weapons.weapons[run.weapon].id;
+    const h = ART.memberHeight * (key === `member_${wid}` ? (Number((ART.memberScale as Record<string, unknown>)[wid]) || 1) : 1);
     for (const img of this.memberPool) {
-      if (img.texture.key === key && img.getData('h') === ART.memberHeight) continue;
+      if (img.texture.key === key && img.getData('h') === h) continue;
       img.setTexture(key).setOrigin(0.5, 0.8);
-      img.setData('base', ART.memberHeight / img.height).setData('h', ART.memberHeight);
+      img.setData('base', h / img.height).setData('h', h);
     }
     const m = ART.motion;
     const now = this.scene.time.now;
