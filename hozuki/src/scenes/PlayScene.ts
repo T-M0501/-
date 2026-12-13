@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import L from '../../data/layout.json';
+import ART from '../../data/art.json';
 import { DATA } from '../data';
 import { createRng, type Rng } from '../systems/rng';
 import { buyUpgrade, chooseGate, newRun, step, upgradeCost, type RunEvent, type RunState } from '../systems/run';
@@ -36,6 +37,8 @@ export class PlayScene extends Phaser.Scene {
   private near!: Phaser.GameObjects.Graphics;
   private hero!: Phaser.GameObjects.Container;
   private enemyView!: Phaser.GameObjects.Container;
+  private heroImage: Phaser.GameObjects.Image | null = null;
+  private enemyImage!: Phaser.GameObjects.Image;
   private enemyBody!: Phaser.GameObjects.Graphics;
   private enemyGlyph!: Phaser.GameObjects.Text;
   private enemyName!: Phaser.GameObjects.Text;
@@ -57,6 +60,16 @@ export class PlayScene extends Phaser.Scene {
 
   constructor() {
     super('Play');
+  }
+
+  preload(): void {
+    // 絵が届いたものだけ読む（art.json で null のものは図形で代用）
+    this.load.setPath(ART.basePath);
+    if (ART.hero.walk) this.load.image('hero_walk', ART.hero.walk);
+    if (ART.hero.attack) this.load.image('hero_attack', ART.hero.attack);
+    for (const [id, file] of Object.entries(ART.enemies as Record<string, string | null>)) {
+      if (file) this.load.image(`enemy_${id}`, file);
+    }
   }
 
   create(): void {
@@ -272,9 +285,14 @@ export class PlayScene extends Phaser.Scene {
   }
 
   // ---------- 描画：主人公と敵 ----------
-  // TODO(仕様未定): 絵（Geminiで作る予定）が届いたら、ここを画像に差し替える
+  // 絵があれば絵を、無ければ図形の仮の絵を出す
 
   private makeHero(): Phaser.GameObjects.Container {
+    if (this.textures.exists('hero_walk')) {
+      this.heroImage = this.add.image(0, 0, 'hero_walk').setOrigin(0.5, 1);
+      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
+      return this.add.container(L.heroX, L.groundY, [this.heroImage]);
+    }
     const g = this.add.graphics();
     // 袴
     g.fillStyle(0x2c3550, 1);
@@ -298,7 +316,8 @@ export class PlayScene extends Phaser.Scene {
     this.enemyGlyph = this.add.text(0, -70, '', { fontFamily: FONT, fontSize: '48px', color: '#1a1010', fontStyle: 'bold' }).setOrigin(0.5);
     this.enemyName = this.add.text(0, -190, '', { fontFamily: FONT, fontSize: '26px', color: INK }).setOrigin(0.5);
     this.enemyHpBar = this.add.graphics();
-    this.enemyView = this.add.container(0, L.groundY, [this.enemyBody, this.enemyGlyph, this.enemyName, this.enemyHpBar]);
+    this.enemyImage = this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 1).setVisible(false);
+    this.enemyView = this.add.container(0, L.groundY, [this.enemyBody, this.enemyImage, this.enemyGlyph, this.enemyName, this.enemyHpBar]);
     this.enemyView.setVisible(false);
   }
 
@@ -314,6 +333,21 @@ export class PlayScene extends Phaser.Scene {
     this.enemyView.setPosition(x + this.enemyFlash * 8, L.groundY);
     const g = this.enemyBody;
     g.clear();
+    const key = `enemy_${e.id}`;
+    if (this.textures.exists(key)) {
+      // 絵がある妖怪：絵を出し、名前と体力の棒は絵の上に置く
+      const h = e.boss ? ART.bossHeight : ART.enemyHeight;
+      this.enemyImage.setTexture(key).setVisible(true);
+      this.enemyImage.setScale(h / this.enemyImage.height);
+      if (this.enemyFlash > 0.5) this.enemyImage.setTintFill(0xffffff);
+      else this.enemyImage.clearTint();
+      this.enemyGlyph.setVisible(false);
+      this.enemyName.setText(e.name).setY(-h - 40);
+      this.drawEnemyHp(e.hp, e.maxHp, -h - 18, e.boss ? 1.6 : 1);
+      return;
+    }
+    this.enemyImage.setVisible(false);
+    this.enemyGlyph.setVisible(true);
     const col = Phaser.Display.Color.HexStringToColor(e.color).color;
     g.fillStyle(this.enemyFlash > 0.5 ? 0xffffff : col, 1);
     g.fillEllipse(0, -60 * scale, 90 * scale, 120 * scale);
@@ -323,12 +357,30 @@ export class PlayScene extends Phaser.Scene {
     g.fillTriangle(12 * scale, -112 * scale, 24 * scale, -112 * scale, 20 * scale, -140 * scale);
     this.enemyGlyph.setText(e.glyph).setY(-60 * scale).setScale(scale);
     this.enemyName.setText(e.name).setY(-170 * scale);
+    this.drawEnemyHp(e.hp, e.maxHp, -152 * scale, scale);
+  }
+
+  private drawEnemyHp(hp: number, maxHp: number, y: number, scale: number): void {
     const bw = 120 * scale;
     this.enemyHpBar.clear();
     this.enemyHpBar.fillStyle(0x000000, 0.6);
-    this.enemyHpBar.fillRect(-bw / 2, -152 * scale, bw, 10);
+    this.enemyHpBar.fillRect(-bw / 2, y, bw, 10);
     this.enemyHpBar.fillStyle(SHU, 1);
-    this.enemyHpBar.fillRect(-bw / 2, -152 * scale, (bw * Math.max(0, e.hp)) / e.maxHp, 10);
+    this.enemyHpBar.fillRect(-bw / 2, y, (bw * Math.max(0, hp)) / maxHp, 10);
+  }
+
+  /** 主人公の絵：歩いている間は小さく上下に揺らし、斬るときは攻撃の絵（あれば）にする */
+  private animateHero(): void {
+    if (!this.heroImage) return;
+    const walking = !this.run.enemy && !this.run.gate && !this.run.dead;
+    const bob = walking ? Math.abs(Math.sin((this.time.now / ART.hero.bobMs) * Math.PI)) * ART.hero.bobPx : 0;
+    this.heroImage.setY(-bob);
+    const attacking = this.heroLunge > 0.3 && this.textures.exists('hero_attack');
+    const key = attacking ? 'hero_attack' : 'hero_walk';
+    if (this.heroImage.texture.key !== key) {
+      this.heroImage.setTexture(key);
+      this.heroImage.setScale(ART.hero.height / this.heroImage.height);
+    }
   }
 
   private floatText(x: number, y: number, s: string, color: string, size: number): void {
@@ -402,6 +454,7 @@ export class PlayScene extends Phaser.Scene {
     const s = heroStats(DATA, r.runLv, this.save.potLv, r.buffs);
     this.drawScroll();
     this.hero.setX(L.heroX + this.heroLunge * 20);
+    this.animateHero();
     this.drawEnemy();
     this.distText.setText(`${Math.floor(r.distance)} m`);
     this.bestText.setText(`最高記録 ${Math.floor(Math.max(this.save.bestDistance, r.distance))} m`);
