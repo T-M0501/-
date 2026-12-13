@@ -26,5 +26,7 @@
   "statue": null,
   "statueAwake": null,
   "statueHeight": 200,
-  "road": null
+  "road": "road.jpg",
+  "roadScale": 1.13,
+  "roadCenterPx": 512
 }

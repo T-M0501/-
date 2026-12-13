@@ -30,6 +30,8 @@ interface StatueView {
  */
 export class FieldView {
   private ground: Phaser.GameObjects.Graphics;
+  /** 道の絵（届いていれば。無ければ ground に図形で描く） */
+  private road: Phaser.GameObjects.TileSprite | null = null;
   private memberPool: Phaser.GameObjects.Image[] = [];
   private enemyViews = new Map<number, Phaser.GameObjects.Image>();
   private bossViews = new Map<number, { root: Phaser.GameObjects.Container; hp: Phaser.GameObjects.Text }>();
@@ -43,6 +45,11 @@ export class FieldView {
   constructor(private scene: Phaser.Scene) {
     this.makeTextures();
     this.ground = scene.add.graphics().setDepth(0);
+    if (scene.textures.exists('road')) {
+      // 道の絵：絵の中心（roadCenterPx）を画面の中心に合わせ、縦に流す
+      this.road = scene.add.tileSprite(0, 0, W, H, 'road').setOrigin(0).setDepth(0).setTileScale(ART.roadScale);
+      this.road.tilePositionX = ART.roadCenterPx - W / 2 / ART.roadScale;
+    }
     this.fx = scene.add.graphics().setDepth(900);
   }
 
@@ -166,6 +173,10 @@ export class FieldView {
   // ---------- 道 ----------
 
   private drawGround(d: number): void {
+    if (this.road) {
+      this.road.tilePositionY = -(d * PPM) / ART.roadScale;
+      return;
+    }
     const g = this.ground;
     const half = DATA.enemies.road.halfWidth;
     const left = this.sx(-half);

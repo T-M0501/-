@@ -49,6 +49,7 @@ export class PlayScene extends Phaser.Scene {
     this.load.setPath(ART.basePath);
     if (ART.portrait) this.load.image('portrait', ART.portrait);
     for (const [id, file] of Object.entries(ART.members as Record<string, string | null>)) if (file) this.load.image(`member_${id}`, file);
+    if (ART.road) this.load.image('road', ART.road);
     if (ART.statue) this.load.image('statue', ART.statue);
     if (ART.statueAwake) this.load.image('statueAwake', ART.statueAwake);
     const files = { ...(ART.enemies as Record<string, string | null>), ...(ART.bosses as Record<string, string | null>) };
