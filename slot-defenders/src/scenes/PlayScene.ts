@@ -128,6 +128,8 @@ export class PlayScene extends Phaser.Scene {
   private spinning = false;
   /** 最後に回し始めた時刻（ウェイト：次に回せるまでの最短の間隔） */
   private lastSpinAt = -Infinity;
+  /** 前の回のリールが全部止まった時刻（次の回は afterStopMs あける） */
+  private lastStopAt = -Infinity;
   /** ウェイト中にレバーを叩いたとき、ウェイト明けに回す予約 */
   private spinQueued: Phaser.Time.TimerEvent | null = null;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
@@ -643,8 +645,9 @@ export class PlayScene extends Phaser.Scene {
   private spin(kind: 'summon' | 'normal' = 'normal'): void {
     if (this.spinning || this.rebirthing || this.reels.some((r) => !r.isIdle)) return;
     if (!this.battle.fighting) return;
-    // ウェイト：前の回から minGameIntervalMs たつまでは回らない（叩いておけば、明けたときに回る）
-    const wait = this.lastSpinAt + slotData.timing.minGameIntervalMs - this.time.now;
+    // ウェイト：前の回から minGameIntervalMs、止まってから afterStopMs たつまでは回らない（叩いておけば、明けたときに回る）
+    const t = slotData.timing;
+    const wait = Math.max(this.lastSpinAt + t.minGameIntervalMs, this.lastStopAt + (t.afterStopMs ?? 0)) - this.time.now;
     if (wait > 0) {
       if (kind === 'summon') this.summonQueued = true;
       if (!this.spinQueued) {
@@ -753,6 +756,7 @@ export class PlayScene extends Phaser.Scene {
   private onAllStopped(): void {
     this.clearStopTimers();
     this.spinning = false;
+    this.lastStopAt = this.time.now;
     this.forcedStops = null;
     const grid = gridFromStops(
       config.reels,
@@ -838,7 +842,9 @@ export class PlayScene extends Phaser.Scene {
     this.sinceHigh = roll.sinceHigh;
     const best = [...result.summons].sort((a, b) => b.lines - a.lines)[0];
     const jackpotUnit = result.jackpot ? symbolById.get(result.jackpot)?.unit : undefined;
-    const kind = jackpotUnit ?? best?.unit ?? units[this.rng.int(0, units.length - 1)].id;
+    // 揃った図柄があればそのユニットを summon.lineUnitChance の確率で。それ以外は全ユニット（図柄のない排出専用も含む）から
+    const fromLine = best && this.rng.chance(summonCfg.lineUnitChance ?? 1) ? best.unit : undefined;
+    const kind = jackpotUnit ?? fromLine ?? units[this.rng.int(0, units.length - 1)].id;
     const rank = roll.rank;
     const name = unitById.get(kind)?.name ?? kind;
     const f = this.battle.summon(kind, rank);
@@ -895,13 +901,18 @@ export class PlayScene extends Phaser.Scene {
     let orb = orbStart;
     const sk = marchCfg.skills!;
     const power = this.modifiers.skillMult;
-    const casts: { unit: string; lines: number; mult: number }[] = result.summons.map((x) => ({ unit: x.unit, lines: x.lines, mult: 1 }));
+    let absent = 0;
+    const casts: { unit: string; lines: number; mult: number }[] = [];
+    for (const x of result.summons) {
+      if (this.battle.canCast(x.unit)) casts.push({ unit: x.unit, lines: x.lines, mult: 1 });
+      else absent++;
+    }
     if (result.jackpot) {
       // 大当たり：全種類の技を jackpotMult 倍で
       for (const u of units) {
         const c = casts.find((x) => x.unit === u.id);
         if (c) c.mult = sk.jackpotMult;
-        else casts.push({ unit: u.id, lines: 1, mult: sk.jackpotMult });
+        else if (this.battle.canCast(u.id)) casts.push({ unit: u.id, lines: 1, mult: sk.jackpotMult });
       }
     }
     const names: string[] = [];
@@ -927,7 +938,8 @@ export class PlayScene extends Phaser.Scene {
     const lines: string[] = [];
     if (names.length > 0) lines.push('技：' + names.join('・'));
     if (result.wildLines > 0 || result.jackpot) lines.push('全軍の攻撃が上がった');
-    if (casts.length === 0) lines.push('揃わず');
+    if (absent > 0) lines.push('揃ったが、そのユニットがいない');
+    else if (casts.length === 0) lines.push('揃わず');
     if (coins > 0) lines.push(`金貨 +${coins}`);
     this.applyJunkAndJam(result, lines);
     this.resultText.setText(lines.join('　'));

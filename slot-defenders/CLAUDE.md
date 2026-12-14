@@ -63,7 +63,7 @@ slot-defenders/
 └─ tests/
 ```
 
-ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?m=300` を付けるとその距離から、`?floor=5` を付けると（階層5＝400m）から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?jackpot=gun,seven` で回すたびに順にその図柄で9マスそろえる（大当たり）。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
+ストーリーとキャラクターは `docs/story.md`。Gemini への絵の依頼文は `docs/gemini-prompts.md`（第2弾の排出ユニット・奥の敵 58〜79 は `docs/gemini-prompts-2.md`）（32〜54は組み込み済み。キャラは横向き、味方は右・敵は左、背景のマゼンタは抜いてある。試作型は units.json の protoImage、縦長の防壁の絵はそのまま立てる）。戦場の遠景は slot.json の stages[*].field.farImage（無いステージは layout.json の field.farImage.fallback の絵に色をかける）。道と手前の建物は layout.json の field.street（絵の下端を画面の下にそろえる。兵が歩く範囲は field.groundTop〜groundBottom）。開発・確認用に、URLに `?m=300` を付けるとその距離から、`?floor=5` を付けると（階層5＝400m）から始まる。`?fx=thunder,cutin,warning,steam,whisper` で回すたびに順にその演出、`?wall=1` で防壁を積んだ状態から始まる。`?jackpot=gun,seven` で回すたびに順にその図柄で9マスそろえる（大当たり）。`?shop=1` でいきなり零時質店（転生画面）を開く（到達階層は `?floor=`、無ければ12）。`?reset=1` でセーブを消して始める。`?away=3600` でその秒数だけ放置していたことにする。`?floor=` を付けたときは、保存した周の続きではなく、その階層から始まる。
 
 画像は `public/assets/slot-defenders/`（ゲームの中からは `../assets/slot-defenders/` で読む）。出典は `public/assets/CREDITS.md`。
 

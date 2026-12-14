@@ -14,7 +14,19 @@
       "skill": { "name": "空からの掃射", "type": "all", "mult": 3 } },
     { "id": "spider_tank", "name": "多脚戦車", "image": "units/43_ally_spider_tank_side.webp", "faceRight": true, "protoImage": "units/54_ally_spider_tank_proto.webp", "displayHeight": 138,
       "hp": 128, "atk": 35, "range": 230, "line": "back", "keepAway": 0.6, "attackIntervalMs": 1600, "speed": 35, "splash": 45,
-      "skill": { "name": "集中砲火", "type": "area", "mult": 3.5, "radius": 130 } }
+      "skill": { "name": "集中砲火", "type": "area", "mult": 3.5, "radius": 130 } },
+    { "id": "spearman", "name": "ぜんまい槍兵", "image": "units/58_ally_spring_spearman_side.webp", "faceRight": true, "displayHeight": 128,
+      "hp": 150, "atk": 16, "range": 60, "line": "front", "keepAway": 0, "attackIntervalMs": 900, "speed": 55, "splash": 0,
+      "skill": { "name": "槍ぶすま", "type": "front", "mult": 4, "targets": 2 } },
+    { "id": "crossbow", "name": "蒸気弩兵", "image": "units/59_ally_steam_crossbow_side.webp", "faceRight": true, "displayHeight": 126,
+      "hp": 50, "atk": 20, "range": 200, "line": "back", "keepAway": 0.55, "attackIntervalMs": 1300, "speed": 60, "splash": 0,
+      "skill": { "name": "貫く矢", "type": "front", "mult": 4, "targets": 2 } },
+    { "id": "pipe_shield", "name": "配管の盾持ち", "image": "units/60_ally_pipe_shield_side.webp", "faceRight": true, "displayHeight": 128,
+      "hp": 380, "atk": 8, "range": 40, "line": "front", "keepAway": 0, "attackIntervalMs": 1200, "speed": 40, "splash": 0,
+      "skill": { "name": "盾の押し返し", "type": "front", "mult": 2, "targets": 3, "knock": 80 } },
+    { "id": "flamer", "name": "火炎放射兵", "image": "units/61_ally_flamethrower_side.webp", "faceRight": true, "displayHeight": 126,
+      "hp": 80, "atk": 9, "range": 90, "line": "mid", "keepAway": 0, "attackIntervalMs": 500, "speed": 55, "splash": 50,
+      "skill": { "name": "火の海", "type": "area", "mult": 3, "radius": 110 } }
   ],
   "tierNames": ["", "量産型", "改良型", "特注型", "試作型"]
 }

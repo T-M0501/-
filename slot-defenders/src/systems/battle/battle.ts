@@ -49,6 +49,10 @@ export interface SkillConfig {
   rally: { atkBonus: number; durationMs: number; heal: number };
   /** 大当たり：全種類の技を jackpotMult 倍で */
   jackpotMult: number;
+  /** 同じ種類が何体いても威力は平均の攻撃 ×（1 + casterStack ×（体数−1））。無ければ全員の攻撃の合計 */
+  casterStack?: number;
+  /** 『all』の技が届く、前線からの距離（px）。無ければ敵の出る範囲いっぱい */
+  allRangePx?: number;
 }
 
 export interface EnemyDef extends CombatStats {
